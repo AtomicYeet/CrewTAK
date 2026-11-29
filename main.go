@@ -174,6 +174,10 @@ func main() {
 		// CrewTAK shift info:
 		fx.Provide(shiftinfo.NewHandler),
 		fx.Provide(crewresources.NewHandler),
+		// Resources → Policies / Union Docs keep their files in the upload storage.
+		fx.Provide(func(db *gorm.DB, store storage.Storage, cfg *config.Config) *crewresources.DocumentsHandler {
+			return crewresources.NewDocumentsHandler(db, store, cfg)
+		}),
 		fx.Provide(crewschedule.NewHandler),
 		fx.Provide(crewweather.NewHandler),
 
@@ -247,6 +251,7 @@ func main() {
 			shiftinfo.Routes,
 			shiftinfo.AWSRoutes,
 			crewresources.Routes,
+			crewresources.DocumentRoutes,
 			crewschedule.Routes,
 			shiftinfo.StartPhoneSwaps,
 			crewweather.Routes,

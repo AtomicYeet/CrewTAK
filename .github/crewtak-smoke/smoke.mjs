@@ -601,6 +601,61 @@ const awsIds = {}
     '| delete:', del?.res === gone?.res?.id ? 'OK' : 'FAIL',
     '| delete again 404:', JSON.stringify(delAgain).includes('gone') ? 'OK' : 'FAIL')
 }
+// Resources → Policies / Union Docs (added 28 Nov 2026): upload, list, open,
+// replace (history kept), crew members view only, bad files refused, delete.
+const SMOKE_PDF = (text) => new Blob([`%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/MediaBox[0 0 612 792]/Parent 2 0 R>>endobj\n% ${text}\ntrailer<</Root 1 0 R>>\n%%EOF\n`], { type: 'application/pdf' })
+const docUpload = async (path, fields, file, name, tok = token) => {
+  const form = new FormData()
+  for (const [k, v] of Object.entries(fields || {})) form.append(k, v)
+  if (file) form.append('file', file, name)
+  const res = await fetch(`${BASE}/api/v1${path}`, { method: 'POST', body: form, headers: tok ? { Authorization: `Bearer ${tok}` } : {} })
+  let body = {}
+  try { body = await res.json() } catch {}
+  return { status: res.status, body }
+}
+{
+  const sog = await docUpload('/crewtak/documents', { category: 'policies', title: ' SOG  A22 ', notes: 'Holdovers' }, SMOKE_PDF('sog a22 v1'), 'SOG_A22.pdf')
+  const sog3 = await docUpload('/crewtak/documents', { category: 'policies', title: 'SOG A3' }, SMOKE_PDF('sog a3'), 'a3.pdf')
+  const cba = await docUpload('/crewtak/documents', { category: 'union' }, SMOKE_PDF('cba'), 'Local_1234 CBA 2026.pdf')
+  const gone = await docUpload('/crewtak/documents', { category: 'policies', title: 'Delete Me' }, SMOKE_PDF('x'), 'x.pdf')
+  log('DOCUMENTS UPLOAD:', sog.status === 200 && sog.body?.res?.title === 'SOG A22' && sog3.status === 200 ? 'OK' : `FAIL (${sog.status} ${JSON.stringify(sog.body).slice(0, 160)})`,
+    '| title from file name:', cba.body?.res?.title === 'Local 1234 CBA 2026' ? 'OK' : `FAIL (${cba.body?.res?.title})`)
+  const badType = await docUpload('/crewtak/documents', { category: 'policies', title: 'x' }, new Blob(['hello']), 'notes.txt')
+  const fakePdf = await docUpload('/crewtak/documents', { category: 'policies', title: 'x' }, new Blob(['<html><script>alert(1)</script>']), 'fake.pdf')
+  const noFile = await docUpload('/crewtak/documents', { category: 'policies', title: 'x' })
+  log('DOCUMENTS BAD FILES:', badType.status === 400 && fakePdf.status === 400 && noFile.status === 400 ? 'OK' : `FAIL (${badType.status} ${fakePdf.status} ${noFile.status})`)
+  const replaced = await docUpload(`/crewtak/documents/${sog.body?.res?.id}/versions`, {}, SMOKE_PDF('sog a22 v2'), 'SOG A22 rev 2026.pdf')
+  log('DOCUMENTS REPLACE:', replaced.body?.res?.versions?.length === 2 && replaced.body?.res?.current?.version === 2 ? 'OK' : `FAIL (${JSON.stringify(replaced.body).slice(0, 200)})`)
+  const renamed = await api(`/crewtak/documents/${sog.body?.res?.id}`, { method: 'PUT', body: JSON.stringify({ title: 'SOG A22 Holdovers', notes: 'Under 4 h = Hold' }) }, token)
+  log('DOCUMENTS RENAME:', renamed?.res?.title === 'SOG A22 Holdovers' ? 'OK' : 'FAIL')
+  const del = await api(`/crewtak/documents/${gone.body?.res?.id}`, { method: 'DELETE' }, token)
+  const list = await api('/crewtak/documents?category=policies', {}, token)
+  const titles = (list?.res || []).map(d => d.title).join(',')
+  log('DOCUMENTS LIST:', titles, titles === 'SOG A3,SOG A22 Holdovers' && list?.canManage === true ? 'OK' : 'FAIL',
+    '| delete:', del?.res === gone.body?.res?.id ? 'OK' : 'FAIL')
+  // Open the current and the old file through their signed links.
+  const doc = (list?.res || []).find(d => d.title === 'SOG A22 Holdovers')
+  const open = await fetch(`${BASE}/api/v1${doc?.current?.url}`)
+  const openText = await open.text()
+  const old = await fetch(`${BASE}/api/v1${doc?.versions?.[1]?.url}`).then(r => r.text()).catch(() => '')
+  const dl = await fetch(`${BASE}/api/v1${doc?.current?.downloadUrl}`)
+  const tampered = await fetch(`${BASE}/api/v1${(doc?.current?.url || '').replace('sig=', 'sig=0')}`)
+  log('DOCUMENTS OPEN:', open.status === 200 && open.headers.get('content-type') === 'application/pdf' && /inline/.test(open.headers.get('content-disposition') || '') && openText.includes('sog a22 v2') ? 'OK' : `FAIL (${open.status} ${open.headers.get('content-type')})`,
+    '| old version:', old.includes('sog a22 v1') ? 'OK' : 'FAIL',
+    '| download:', /attachment/.test(dl.headers.get('content-disposition') || '') ? 'OK' : 'FAIL',
+    '| tampered link 403:', tampered.status === 403 ? 'OK' : `FAIL (${tampered.status})`)
+  // A crew member (role Crew) can view but not change anything.
+  const crewLogin = await api('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'smokeshift', password: 'shift-pass-1' }) })
+  const crewToken = crewLogin?.access_token || crewLogin?.token
+  if (crewToken) {
+    const crewList = await api('/crewtak/documents?category=union', {}, crewToken)
+    const crewUp = await docUpload('/crewtak/documents', { category: 'union', title: 'x' }, SMOKE_PDF('x'), 'x.pdf', crewToken)
+    const crewDel = await fetch(`${BASE}/api/v1/crewtak/documents/${cba.body?.res?.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${crewToken}` } })
+    log('DOCUMENTS CREW VIEW ONLY:', crewList?.res?.length === 1 && crewList?.canManage === false && crewUp.status === 403 && crewDel.status === 403 ? 'OK' : `FAIL (${crewList?.res?.length} ${crewList?.canManage} ${crewUp.status} ${crewDel.status})`)
+  } else {
+    log('DOCUMENTS CREW VIEW ONLY: FAIL (crew login failed)')
+  }
+}
 // Server-side METAR.
 {
   const m = await api('/crewtak/weather/metar', {}, token)
@@ -757,6 +812,50 @@ try {
   log('CONTACTS DELETED THROUGH PAGE:', (await rows.filter({ hasText: 'TSA Checkpoint' }).count()) === 0 ? 'OK' : 'FAIL')
 } catch (e) {
   log('CONTACTS page flow failed:', e.message)
+}
+// Resources → Policies / Union Docs pages.
+try {
+  await page.goto(`${BASE}/resources`)
+  await page.waitForTimeout(2000)
+  const pol = await page.getByTestId('resources-policies').innerText().catch(() => '')
+  const uni = await page.getByTestId('resources-union').innerText().catch(() => '')
+  log('RESOURCES DOCUMENT BLOCKS:', /Policies/.test(pol) && /2 documents/.test(pol) && /Union Docs/.test(uni) && /1 document\b/.test(uni) ? 'OK' : `FAIL (${JSON.stringify(pol)} ${JSON.stringify(uni)})`)
+  await page.getByTestId('resources-policies').click()
+  await page.waitForTimeout(1500)
+  log('RESOURCES -> POLICIES:', new URL(page.url()).pathname === '/resources/policies' ? 'OK' : `FAIL (${page.url()})`)
+  await shot('11k-policies', null, { wait: 500 })
+  const drows = page.locator('[data-testid^=document-row-]')
+  const firstDoc = await drows.first().innerText().catch(() => '')
+  log('POLICIES PAGE LIST:', (await drows.count()) === 2 && /SOG A3/.test(firstDoc) && /PDF/.test(firstDoc) ? 'OK' : `FAIL (${JSON.stringify(firstDoc)})`)
+  const openHref = await drows.filter({ hasText: 'SOG A22 Holdovers' }).getByTestId('document-open').getAttribute('href').catch(() => '')
+  log('POLICIES OPEN LINK:', /\/api\/v1\/crewtak\/document-files\/\d+\?exp=/.test(openHref || '') ? 'OK' : `FAIL (${openHref})`)
+  await drows.filter({ hasText: 'SOG A22 Holdovers' }).getByTestId('document-history-toggle').click()
+  await page.waitForTimeout(300)
+  log('POLICIES HISTORY:', (await page.locator('[data-testid^=document-version-]').count()) === 1 ? 'OK' : 'FAIL')
+  // Upload through the page.
+  await page.getByTestId('document-upload').click()
+  await page.waitForTimeout(300)
+  const dform = page.getByTestId('document-form')
+  await dform.getByTestId('document-file-input').setInputFiles({ name: 'Bloodborne_Pathogens.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% smoke page upload\n%%EOF\n') })
+  await page.waitForTimeout(300)
+  const prefilled = await dform.getByLabel('Title').inputValue().catch(() => '')
+  await page.screenshot({ path: `${OUT}/11l-policies-upload.png` })
+  await dform.getByRole('button', { name: /^upload$/i }).click()
+  await page.waitForTimeout(2000)
+  log('POLICIES UPLOAD THROUGH PAGE:', prefilled === 'Bloodborne Pathogens' && (await drows.count()) === 3 ? 'OK' : `FAIL (${prefilled} ${await drows.count()})`)
+  await page.getByLabel('Search Policies').fill('holdover')
+  await page.waitForTimeout(300)
+  log('POLICIES SEARCH:', (await drows.count()) === 1 ? 'OK' : `FAIL (${await drows.count()})`)
+  await page.getByLabel('Search Policies').fill('')
+  await page.getByRole('button', { name: 'Delete Bloodborne Pathogens' }).click()
+  await page.waitForTimeout(300)
+  await page.getByTestId('document-confirm-delete').click()
+  await page.waitForTimeout(1500)
+  log('POLICIES DELETED THROUGH PAGE:', (await drows.filter({ hasText: 'Bloodborne' }).count()) === 0 ? 'OK' : 'FAIL')
+  await shot('11m-union-docs', '/resources/union', { wait: 1500 })
+  log('UNION DOCS PAGE:', (await page.locator('[data-testid^=document-row-]').count()) === 1 ? 'OK' : 'FAIL')
+} catch (e) {
+  log('DOCUMENTS page flow failed:', e.message)
 }
 for (const name of ['Schedule', 'Live Map', 'Fire Extinguishers', 'Pass-On Log', 'Resources']) {
   const inNav = await page.getByRole('link', { name: new RegExp(`^${name}$`) }).count()
@@ -919,6 +1018,7 @@ await shot('16-mobile-create', '/tasks/create', { fullPage: true })
 await shot('17-mobile-shift-info', '/shift', { wait: 2500 })
 await shot('17b-mobile-aws', '/aws', { wait: 2500 })
 await shot('17c-mobile-contacts', '/resources/contacts', { wait: 2500 })
+await shot('17d-mobile-policies', '/resources/policies', { wait: 2500 })
 
 // Words that should not appear anywhere now.
 const forbidden = ['Sub Account', 'Sub account', 'Primary Account', 'Managed Accounts', 'Recent Activities', 'Send nudge', 'Circle', 'circle', 'NFC', 'Privacy Policy', 'Terms of', 'Priority', 'Labels', 'Points', 'Notifications', 'Require approval', 'Things', 'Adaptive', 'Yearly', 'Donetick', 'Attachment', 'Privacy settings', 'Scheduling']

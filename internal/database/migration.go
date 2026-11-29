@@ -74,10 +74,12 @@ func Migration(db *gorm.DB) error {
 		rwModel.RewardRedemption{},
 		bridgeModel.Settings{},
 		calModel.CalendarToken{},
-		shiftinfo.Slot{},        // CrewTAK
-		shiftinfo.AWSEvent{},    // CrewTAK
-		crewresources.Contact{}, // CrewTAK
-		crewschedule.OTEntry{},  // CrewTAK
+		shiftinfo.Slot{},                // CrewTAK
+		shiftinfo.AWSEvent{},            // CrewTAK
+		crewresources.Contact{},         // CrewTAK
+		crewresources.Document{},        // CrewTAK
+		crewresources.DocumentVersion{}, // CrewTAK
+		crewschedule.OTEntry{},          // CrewTAK
 	); err != nil {
 		return err
 	}
