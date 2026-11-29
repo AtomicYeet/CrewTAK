@@ -171,6 +171,54 @@ log('login ok:', Boolean(token))
   const membersRk = ((await api('/circles/members', {}, shiftToken))?.res || []).find(m => m.userId === madeRk?.res?.id)
   log('CREW RANK ON MEMBERS LIST:', membersRk?.hireDate === '2012-09-15' && membersRk?.crewRank === 'CAPTAIN' && membersRk?.crewQuals === 'ARFF_FF,EMT' ? 'OK' : `FAIL (${JSON.stringify(membersRk)})`)
 
+  // Force list + OT log (Schedule module, added 28 Nov 2026). A/B/C crew
+  // only, least OT hours this year first; holdovers under 4 h are a Hold,
+  // 4 h or more OT Forced. Smoke Shift (B) has no OT.
+  {
+    const year = new Date().getFullYear()
+    const fa = await api('/users/subaccounts', { method: 'POST', body: JSON.stringify({ childName: 'smokeforcea', displayName: 'Smoke Force A', password: 'force-pass-1', crewShift: 'A', hireDate: '2015-01-01' }) }, token)
+    const fc = await api('/users/subaccounts', { method: 'POST', body: JSON.stringify({ childName: 'smokeforcec', displayName: 'Smoke Force C', password: 'force-pass-1', crewShift: 'C', hireDate: '2020-01-01' }) }, token)
+    const ot = (body, tok = token) => rawStatus('/crewtak/schedule/ot', { method: 'POST', body: JSON.stringify(body) }, tok)
+    const okA = await ot({ userId: fa?.res?.id, workDate: `${year}-01-15`, hours: 24, kind: 'OT', note: 'Covering vacation' })
+    const hold = await api('/crewtak/schedule/ot', { method: 'POST', body: JSON.stringify({ userId: fc?.res?.id, workDate: `${year}-02-10`, hours: 3.5, kind: 'HOLDOVER' }) }, token)
+    const force = await api('/crewtak/schedule/ot', { method: 'POST', body: JSON.stringify({ userId: fc?.res?.id, workDate: `${year}-02-11`, hours: 5, kind: 'HOLDOVER', startTime: '07:00' }) }, token)
+    log('OT LOG CREATE:', okA === 200 ? 'OK' : `FAIL (${okA})`,
+      '| holdover 3.5 h is Hold:', hold?.res?.kind === 'HOLD' && hold?.res?.minutes === 210 ? 'OK' : `FAIL (${JSON.stringify(hold?.res)})`,
+      '| holdover 5 h is OT Forced:', force?.res?.kind === 'OT_FORCED' ? 'OK' : `FAIL (${JSON.stringify(force?.res)})`)
+    const badHours = await ot({ userId: fa?.res?.id, workDate: `${year}-01-15`, hours: 0, kind: 'OT' })
+    const badDate = await ot({ userId: fa?.res?.id, workDate: `${year}-02-30`, hours: 24, kind: 'OT' })
+    const memberCannot = await ot({ userId: fa?.res?.id, workDate: `${year}-01-16`, hours: 24, kind: 'OT' }, shiftToken)
+    log('OT LOG CHECKS:', badHours === 400 && badDate === 400 ? 'OK' : `FAIL (${badHours} ${badDate})`,
+      '| member cannot log:', memberCannot === 403 ? 'OK' : `FAIL (${memberCannot})`)
+
+    const fl = (await api('/crewtak/schedule/forcelist', {}, shiftToken))?.res
+    const order = (fl?.rows || []).map(r => r.name).join(',')
+    log('FORCE LIST ORDER:', order === 'Smoke Shift,Smoke Force C,Smoke Force A' && fl?.rows?.[1]?.minutes === 510 ? 'OK' : `FAIL (${order} ${JSON.stringify(fl?.rows?.[1])})`,
+      '| member sees it, cannot manage:', fl && fl.canManage === false ? 'OK' : `FAIL (${fl?.canManage})`)
+    // Next forced skips the crew on duty: check a B day and an A day.
+    const nextOn = {}
+    for (let i = 0; i < 6; i++) {
+      const d = new Date()
+      d.setDate(d.getDate() + i)
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      const r = (await api(`/crewtak/schedule/forcelist?date=${iso}`, {}, token))?.res
+      if (r?.onDuty) nextOn[r.onDuty] = r.nextForced?.name
+    }
+    log('FORCE LIST NEXT UP:', nextOn.B === 'Smoke Force C' && nextOn.A === 'Smoke Shift' && nextOn.C === 'Smoke Shift' ? 'OK' : `FAIL (${JSON.stringify(nextOn)})`)
+
+    const loaded = (await api('/crewtak/schedule/test-data', { method: 'POST', body: '{}' }, token))?.res
+    const withTest = (await api('/crewtak/schedule/forcelist', {}, token))?.res
+    const memberCannotTest = await rawStatus('/crewtak/schedule/test-data', { method: 'POST', body: '{}' }, shiftToken)
+    log('FORCE LIST TEST DATA LOAD:', loaded?.added > 0 && withTest?.testEntries === loaded?.added ? 'OK' : `FAIL (${JSON.stringify(loaded)} ${withTest?.testEntries})`,
+      '| member cannot:', memberCannotTest === 403 ? 'OK' : `FAIL (${memberCannotTest})`)
+    const cleared = (await api('/crewtak/schedule/test-data', { method: 'DELETE' }, token))?.res
+    const after = (await api('/crewtak/schedule/forcelist', {}, token))?.res
+    const aRow = (after?.rows || []).find(r => r.name === 'Smoke Force A')
+    log('FORCE LIST TEST DATA CLEAR:', cleared?.removed === loaded?.added && after?.testEntries === 0 && aRow?.minutes === 1440 ? 'OK' : `FAIL (${JSON.stringify(cleared)} ${after?.testEntries} ${aRow?.minutes})`)
+    const log1 = (await api(`/crewtak/schedule/ot?year=${year}`, {}, shiftToken))?.res || []
+    log('OT LOG LIST:', log1.length === 3 && log1[0].workDate >= log1[2].workDate ? 'OK' : `FAIL (${log1.length})`)
+  }
+
   // Crew codes / join requests and impersonation are gone (15 Nov 2026).
   // Unknown paths fall through to the web app's index.html, so "gone" means
   // the answer is not the API's JSON.
@@ -619,6 +667,38 @@ await shot('11c-schedule', '/schedule')
   const rows = await page.getByTestId('seniority-row').count()
   const first = await page.getByTestId('seniority-row').first().innerText().catch(() => '')
   log('SCHEDULE SENIORITY LIST:', rows >= 2 && /Smoke Rank/.test(first) ? 'OK' : `FAIL (${rows} rows, first: ${JSON.stringify(first)})`)
+}
+// Force list on /schedule (added 28 Nov 2026): three A/B/C people, least OT
+// first, the next-up box, and the test-data banner after loading test data.
+{
+  const rows = await page.getByTestId('force-row').count()
+  const first = await page.getByTestId('force-row').first().innerText().catch(() => '')
+  const next = await page.getByTestId('force-next-name').innerText().catch(() => '')
+  log('SCHEDULE FORCE LIST:', rows === 3 && /Smoke Shift/.test(first) && /Next forced: Smoke/.test(next) ? 'OK' : `FAIL (${rows} rows, first: ${JSON.stringify(first)}, next: ${JSON.stringify(next)})`)
+  try {
+    await page.getByRole('button', { name: /^load test data$/i }).click()
+    await page.waitForTimeout(1500)
+    const banner = await page.getByTestId('force-test-banner').innerText().catch(() => '')
+    log('SCHEDULE FORCE LIST TEST DATA:', /Test numbers/.test(banner) ? 'OK' : `FAIL (${JSON.stringify(banner)})`)
+    await page.getByTestId('ot-log-toggle').click()
+    await page.waitForTimeout(800)
+    await shot('11c2-schedule-test-data', null, { fullPage: true, wait: 300 })
+    const logRows = await page.getByTestId('ot-row').count()
+    await page.getByRole('button', { name: /^clear test data$/i }).click()
+    await page.waitForTimeout(1500)
+    const left = await page.getByTestId('ot-row').count()
+    log('SCHEDULE OT LOG:', logRows > 3 && left === 3 ? 'OK' : `FAIL (${logRows} with test data, ${left} after clearing)`)
+    await page.getByRole('button', { name: /^log ot$/i }).click()
+    await page.waitForTimeout(600)
+    await page.getByRole('combobox', { name: 'Kind' }).click()
+    await page.getByRole('option', { name: /holdover/i }).click()
+    await page.getByLabel('Hours').fill('3.5')
+    const asText = await page.getByTestId('ot-holdover-as').innerText().catch(() => '')
+    log('SCHEDULE LOG OT HOLDOVER PREVIEW:', /Hold\b/.test(asText) && !/OT Forced/.test(asText.split('(')[0]) ? 'OK' : `FAIL (${JSON.stringify(asText)})`)
+    await shot('11c3-schedule-log-ot', null, { wait: 300 })
+  } catch (e) {
+    log('SCHEDULE FORCE LIST UI flow failed:', e.message)
+  }
 }
 await shot('11d-live-map', '/map')
 await shot('11e-extinguishers', '/extinguishers')

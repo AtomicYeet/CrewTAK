@@ -15,6 +15,7 @@ import (
 	chModel "donetick.com/core/internal/chore/model"
 	cModel "donetick.com/core/internal/circle/model"
 	crewresources "donetick.com/core/internal/crewtak/resources"
+	crewschedule "donetick.com/core/internal/crewtak/schedule"
 	shiftinfo "donetick.com/core/internal/crewtak/shiftinfo"
 	filterModel "donetick.com/core/internal/filter/model"
 	lModel "donetick.com/core/internal/label/model"
@@ -76,6 +77,7 @@ func Migration(db *gorm.DB) error {
 		shiftinfo.Slot{},        // CrewTAK
 		shiftinfo.AWSEvent{},    // CrewTAK
 		crewresources.Contact{}, // CrewTAK
+		crewschedule.OTEntry{},  // CrewTAK
 	); err != nil {
 		return err
 	}

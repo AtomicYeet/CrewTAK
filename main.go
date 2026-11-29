@@ -22,6 +22,7 @@ import (
 	"donetick.com/core/internal/circle"
 	cRepo "donetick.com/core/internal/circle/repo"
 	crewresources "donetick.com/core/internal/crewtak/resources"
+	crewschedule "donetick.com/core/internal/crewtak/schedule"
 	shiftinfo "donetick.com/core/internal/crewtak/shiftinfo"
 	crewweather "donetick.com/core/internal/crewtak/weather"
 	"donetick.com/core/internal/database"
@@ -173,6 +174,7 @@ func main() {
 		// CrewTAK shift info:
 		fx.Provide(shiftinfo.NewHandler),
 		fx.Provide(crewresources.NewHandler),
+		fx.Provide(crewschedule.NewHandler),
 		fx.Provide(crewweather.NewHandler),
 
 		// Rewards:
@@ -245,6 +247,7 @@ func main() {
 			shiftinfo.Routes,
 			shiftinfo.AWSRoutes,
 			crewresources.Routes,
+			crewschedule.Routes,
 			shiftinfo.StartPhoneSwaps,
 			crewweather.Routes,
 			reward.Routes,
