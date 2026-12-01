@@ -17,6 +17,7 @@ import (
 	crewresources "donetick.com/core/internal/crewtak/resources"
 	crewschedule "donetick.com/core/internal/crewtak/schedule"
 	shiftinfo "donetick.com/core/internal/crewtak/shiftinfo"
+	crewshopping "donetick.com/core/internal/crewtak/shopping"
 	filterModel "donetick.com/core/internal/filter/model"
 	lModel "donetick.com/core/internal/label/model"
 	nModel "donetick.com/core/internal/notifier/model"
@@ -80,6 +81,7 @@ func Migration(db *gorm.DB) error {
 		crewresources.Document{},        // CrewTAK
 		crewresources.DocumentVersion{}, // CrewTAK
 		crewschedule.OTEntry{},          // CrewTAK
+		crewshopping.ShoppingItem{},     // CrewTAK
 	); err != nil {
 		return err
 	}

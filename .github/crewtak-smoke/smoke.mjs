@@ -601,6 +601,36 @@ const awsIds = {}
     '| delete:', del?.res === gone?.res?.id ? 'OK' : 'FAIL',
     '| delete again 404:', JSON.stringify(delAgain).includes('gone') ? 'OK' : 'FAIL')
 }
+// Shopping List (added 1 Dec 2026): item + optional notes, who added it and
+// when, anyone on the crew can add / edit / delete, edits keep the adder.
+{
+  const add = (body, tok = token) => api('/crewtak/shopping', { method: 'POST', body: JSON.stringify(body) }, tok)
+  const recent = r => Math.abs(Date.parse(r?.res?.addedAt) - Date.now()) < 5 * 60 * 1000
+  const bulb = await add({ item: '  1 or 40 watt   lightbulb ' })
+  const rainx = await add({ item: 'Rain-X', notes: 'Gallon' })
+  const gone = await add({ item: 'Delete Me' })
+  const noItem = await add({ item: '  ', notes: 'only notes' })
+  const longNotes = await add({ item: 'Too long', notes: 'n'.repeat(301) })
+  log('SHOPPING CREATE:', bulb?.res?.item === '1 or 40 watt lightbulb' && rainx?.res?.notes === 'Gallon' && gone?.res?.id ? 'OK' : 'FAIL',
+    '| who added:', ['Crew Test', 'crewtest'].includes(bulb?.res?.addedByName) ? 'OK' : `FAIL (${bulb?.res?.addedByName})`,
+    '| date added:', recent(bulb) ? 'OK' : `FAIL (${bulb?.res?.addedAt})`,
+    '| no item:', JSON.stringify(noItem).includes('needed') ? 'OK' : 'FAIL',
+    '| long notes:', JSON.stringify(longNotes).includes('300') ? 'OK' : 'FAIL')
+  // A crew member adds one: it's theirs, and the admin can still edit it.
+  const crewTok = (await api('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'smokeshift', password: 'shift-pass-1' }) }))?.access_token
+  const charger = await add({ item: 'USB-C charger', notes: 'for tablet in 31' }, crewTok)
+  log('SHOPPING CREW ADDS:', charger?.res?.id && charger?.res?.addedByName && charger.res.addedByName !== bulb?.res?.addedByName ? 'OK' : `FAIL (${JSON.stringify(charger)})`)
+  const edited = await api(`/crewtak/shopping/${rainx?.res?.id}`, { method: 'PUT', body: JSON.stringify({ item: 'Rain-X - Gallon', notes: '' }) }, crewTok)
+  log('SHOPPING EDIT:', edited?.res?.item === 'Rain-X - Gallon' && edited?.res?.notes === '' ? 'OK' : 'FAIL',
+    '| keeps who/when added:', edited?.res?.addedBy === rainx?.res?.addedBy && Date.parse(edited?.res?.addedAt) === Date.parse(rainx?.res?.addedAt) ? 'OK' : 'FAIL')
+  const del = await api(`/crewtak/shopping/${gone?.res?.id}`, { method: 'DELETE' }, crewTok)
+  const delAgain = await api(`/crewtak/shopping/${gone?.res?.id}`, { method: 'DELETE' }, token)
+  const list = (await api('/crewtak/shopping', {}, token))?.res || []
+  const items = list.map(i => i.item).join(',')
+  log('SHOPPING LIST:', items, items === '1 or 40 watt lightbulb,Rain-X - Gallon,USB-C charger' ? 'OK' : 'FAIL',
+    '| delete:', del?.res === gone?.res?.id ? 'OK' : 'FAIL',
+    '| delete again 404:', JSON.stringify(delAgain).includes('gone') ? 'OK' : 'FAIL')
+}
 // Resources → Policies / Union Docs (added 28 Nov 2026): upload, list, open,
 // replace (history kept), crew members view only, bad files refused, delete.
 const SMOKE_PDF = (text) => new Blob([`%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/MediaBox[0 0 612 792]/Parent 2 0 R>>endobj\n% ${text}\ntrailer<</Root 1 0 R>>\n%%EOF\n`], { type: 'application/pdf' })
@@ -857,7 +887,48 @@ try {
 } catch (e) {
   log('DOCUMENTS page flow failed:', e.message)
 }
-for (const name of ['Schedule', 'Live Map', 'Fire Extinguishers', 'Pass-On Log', 'Resources']) {
+// Shopping List page (added 1 Dec 2026).
+try {
+  await shot('11n-shopping', '/shopping', { wait: 2000 })
+  const rows = page.locator('[data-testid^=shopping-row-]')
+  const added = await rows.first().getByTestId('shopping-added').innerText().catch(() => '')
+  log('SHOPPING PAGE LIST:', (await rows.count()) === 3 && /^Added by .+ · [A-Z][a-z]{2} \d{1,2}, \d{4}$/.test(added) ? 'OK' : `FAIL (${await rows.count()} ${JSON.stringify(added)})`)
+  const notes = await rows.filter({ hasText: 'USB-C charger' }).first().getByTestId('shopping-notes').innerText().catch(() => '')
+  log('SHOPPING PAGE NOTES:', notes === 'for tablet in 31' ? 'OK' : `FAIL (${JSON.stringify(notes)})`)
+  // Add through the form: an error first, then a good one (shows last).
+  await page.getByRole('button', { name: /^add item$/i }).first().click()
+  await page.waitForTimeout(400)
+  const form = page.getByTestId('shopping-form')
+  await form.getByLabel('Notes').fill('size C')
+  await form.getByRole('button', { name: /^add item$/i }).click()
+  await page.waitForTimeout(400)
+  const err = await page.getByTestId('shopping-error').innerText().catch(() => '')
+  log('SHOPPING FORM NEEDS ITEM:', /needed/.test(err) ? 'OK' : `FAIL (${JSON.stringify(err)})`)
+  await form.getByLabel('Item').fill('C-batteries')
+  await page.screenshot({ path: `${OUT}/11o-shopping-add.png` })
+  await form.getByRole('button', { name: /^add item$/i }).click()
+  await page.waitForTimeout(1500)
+  const last = await rows.last().innerText().catch(() => '')
+  log('SHOPPING ADDED THROUGH FORM:', (await rows.count()) === 4 && /C-batteries/.test(last) && /size C/.test(last) && /Added by/.test(last) ? 'OK' : `FAIL (${JSON.stringify(last)})`)
+  // Edit, then delete with two taps.
+  await page.getByRole('button', { name: 'Edit C-batteries' }).click()
+  await page.waitForTimeout(300)
+  await page.getByTestId('shopping-form').getByLabel('Item').fill('C-batteries (8 pack)')
+  await page.getByTestId('shopping-form').getByRole('button', { name: /^save$/i }).click()
+  await page.waitForTimeout(1500)
+  log('SHOPPING EDIT THROUGH PAGE:', (await rows.filter({ hasText: 'C-batteries (8 pack)' }).count()) === 1 ? 'OK' : 'FAIL')
+  await shot('11p-shopping-after-add', null, { wait: 300 })
+  await page.getByRole('button', { name: 'Delete C-batteries (8 pack)' }).click()
+  await page.waitForTimeout(300)
+  await page.getByTestId('shopping-confirm-delete').click()
+  await page.waitForTimeout(1500)
+  await page.reload()
+  await page.waitForTimeout(2000)
+  log('SHOPPING DELETED THROUGH PAGE:', (await rows.filter({ hasText: 'C-batteries' }).count()) === 0 && (await rows.count()) === 3 ? 'OK' : 'FAIL')
+} catch (e) {
+  log('SHOPPING page flow failed:', e.message)
+}
+for (const name of ['Schedule', 'Live Map', 'Fire Extinguishers', 'Pass-On Log', 'Resources', 'Shopping List']) {
   const inNav = await page.getByRole('link', { name: new RegExp(`^${name}$`) }).count()
   log(`${name} in side nav:`, inNav > 0 ? 'OK' : 'FAIL')
 }
@@ -1019,6 +1090,7 @@ await shot('17-mobile-shift-info', '/shift', { wait: 2500 })
 await shot('17b-mobile-aws', '/aws', { wait: 2500 })
 await shot('17c-mobile-contacts', '/resources/contacts', { wait: 2500 })
 await shot('17d-mobile-policies', '/resources/policies', { wait: 2500 })
+await shot('17e-mobile-shopping', '/shopping', { wait: 2500 })
 
 // Words that should not appear anywhere now.
 const forbidden = ['Sub Account', 'Sub account', 'Primary Account', 'Managed Accounts', 'Recent Activities', 'Send nudge', 'Circle', 'circle', 'NFC', 'Privacy Policy', 'Terms of', 'Priority', 'Labels', 'Points', 'Notifications', 'Require approval', 'Things', 'Adaptive', 'Yearly', 'Donetick', 'Attachment', 'Privacy settings', 'Scheduling']

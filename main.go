@@ -24,6 +24,7 @@ import (
 	crewresources "donetick.com/core/internal/crewtak/resources"
 	crewschedule "donetick.com/core/internal/crewtak/schedule"
 	shiftinfo "donetick.com/core/internal/crewtak/shiftinfo"
+	crewshopping "donetick.com/core/internal/crewtak/shopping"
 	crewweather "donetick.com/core/internal/crewtak/weather"
 	"donetick.com/core/internal/database"
 	"donetick.com/core/internal/device"
@@ -179,6 +180,7 @@ func main() {
 			return crewresources.NewDocumentsHandler(db, store, cfg)
 		}),
 		fx.Provide(crewschedule.NewHandler),
+		fx.Provide(crewshopping.NewHandler),
 		fx.Provide(crewweather.NewHandler),
 
 		// Rewards:
@@ -253,6 +255,7 @@ func main() {
 			crewresources.Routes,
 			crewresources.DocumentRoutes,
 			crewschedule.Routes,
+			crewshopping.Routes,
 			shiftinfo.StartPhoneSwaps,
 			crewweather.Routes,
 			reward.Routes,
