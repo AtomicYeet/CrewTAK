@@ -273,6 +273,11 @@ func (h *Handler) forceList(c *gin.Context) {
 	db := h.db.WithContext(c)
 	now := stationNow()
 	year := queryYear(c, now)
+	// Bring in anyone from the 2026 force sheet who now has a matching login.
+	importWaiting, err := ImportSheet2026(c, h.db)
+	if err != nil {
+		importWaiting = nil
+	}
 	people, err := loadPeople(db, user.CircleID)
 	if err != nil {
 		c.JSON(500, gin.H{"error": "Error loading the crew"})
@@ -304,7 +309,9 @@ func (h *Handler) forceList(c *gin.Context) {
 		"rows":        rows,
 		"nextForced":  forcelist.NextForced(rows, day),
 		"testEntries": testCount,
-		"canManage":   canManage(db, user),
+		// Force sheet people with no matching login yet (empty when all loaded).
+		"importWaiting": importWaiting,
+		"canManage":     canManage(db, user),
 	}})
 }
 

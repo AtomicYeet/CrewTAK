@@ -337,6 +337,10 @@ func newServer(lc fx.Lifecycle, cfg *config.Config, db *gorm.DB, notifier *notif
 			if cfg.Database.Migration {
 				database.Migration(db)
 				migrations.Run(context.Background(), db)
+				// CrewTAK: load Todd's 2026 force sheet (once per person).
+				if _, err := crewschedule.ImportSheet2026(context.Background(), db); err != nil {
+					logging.FromContext(context.Background()).Errorf("Force sheet 2026 import failed: %s", err)
+				}
 				err := database.MigrationScripts(db, cfg)
 				if err != nil {
 					panic(err)
