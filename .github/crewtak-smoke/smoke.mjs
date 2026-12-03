@@ -963,9 +963,13 @@ try {
   const bform = page.getByTestId('block-form')
   await bform.getByLabel('Name').fill('SOP Binders')
   await bform.getByRole('button', { name: 'Icon book' }).click()
-  // Tap the labels, the way a person would.
-  await bform.getByTestId('block-manage-access').getByText('Admins only', { exact: true }).click()
-  for (const t of ['Word', 'Excel', 'Pictures']) await bform.getByTestId('block-file-types').getByText(t, { exact: true }).click()
+  // Joy lays each radio / checkbox input over its whole row, label included,
+  // so tap the inputs themselves.
+  await bform.getByTestId('block-manage-access-admins').click()
+  for (const t of ['word', 'excel', 'image']) {
+    await bform.getByTestId(`block-type-${t}`).click()
+    await page.waitForTimeout(150)
+  }
   const picked = await bform.locator('[data-selected=true]').getAttribute('aria-label').catch(() => '')
   const checked = await bform.getByTestId('block-file-types').locator('input:checked').count()
   log('MODULE SETTINGS FORM:', picked === 'Icon book' && checked === 1 ? 'OK' : `FAIL (${picked} ${checked} checked)`)
@@ -981,7 +985,7 @@ try {
   // Hide Union Docs.
   await page.getByRole('button', { name: 'Edit Union Docs' }).click()
   await page.waitForTimeout(300)
-  await page.getByTestId('block-form').getByText('Hide from the Resources page', { exact: true }).click()
+  await page.getByTestId('block-form').getByTestId('block-hidden').click()
   await page.getByTestId('block-form').getByRole('button', { name: /^save$/i }).click()
   await page.waitForTimeout(1500)
   log('MODULE SETTINGS HIDE:', /Hidden/.test(await page.getByTestId('block-row-union').innerText().catch(() => '')) ? 'OK' : 'FAIL')
@@ -997,7 +1001,7 @@ try {
   await page.waitForTimeout(2000)
   await page.getByRole('button', { name: 'Edit Union Docs' }).click()
   await page.waitForTimeout(300)
-  await page.getByTestId('block-form').getByText('Hide from the Resources page', { exact: true }).click()
+  await page.getByTestId('block-form').getByTestId('block-hidden').click()
   await page.getByTestId('block-form').getByRole('button', { name: /^save$/i }).click()
   await page.waitForTimeout(1500)
   await page.getByRole('button', { name: 'Edit SOP Binders' }).click()
