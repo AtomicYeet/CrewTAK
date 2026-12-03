@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	cModel "donetick.com/core/internal/circle/model"
 	uModel "donetick.com/core/internal/user/model"
@@ -46,6 +47,15 @@ func newBlockTestEnv(t *testing.T) *docTestEnv {
 	cg.GET("", ch.listContacts)
 	cg.POST("", ch.createContact)
 	cg.DELETE("/:id", ch.deleteContact)
+	sh := &SecretsHandler{db: e.db, key: []byte("secret"), now: time.Now}
+	sg := e.r.Group("api/v1/crewtak/secrets")
+	sg.Use(setUser)
+	sg.GET("", sh.listSecrets)
+	sg.POST("", sh.createSecret)
+	sg.GET("/views", sh.listViews)
+	sg.PUT("/:id", sh.updateSecret)
+	sg.DELETE("/:id", sh.deleteSecret)
+	sg.POST("/:id/reveal", sh.revealSecret)
 	return e
 }
 
@@ -61,7 +71,6 @@ type blocksBody struct {
 		Key       string   `json:"key"`
 		Title     string   `json:"title"`
 		Hidden    bool     `json:"hidden"`
-		Builtin   bool     `json:"builtin"`
 		CanView   bool     `json:"canView"`
 		CanManage bool     `json:"canManage"`
 		FileTypes []string `json:"fileTypes"`
@@ -246,9 +255,17 @@ func TestReorderAndDeleteBlocks(t *testing.T) {
 		t.Fatalf("partial order: want 400 got %d", w.Code)
 	}
 
-	// Starting blocks can't be deleted.
-	if w, _ := e.do(httptest.NewRequest(http.MethodDelete, "/api/v1/crewtak/resource-blocks/policies", nil), adminID); w.Code != 400 {
-		t.Fatalf("delete policies: want 400 got %d", w.Code)
+	// Starting blocks delete like any other once empty ...
+	if w, _ := e.do(httptest.NewRequest(http.MethodDelete, "/api/v1/crewtak/resource-blocks/policies", nil), adminID); w.Code != 200 {
+		t.Fatalf("delete empty policies: %d %s", w.Code, w.Body.String())
+	}
+	// ... but not while the phone book has contacts in it.
+	if w, _ := e.do(jsonRequest(http.MethodPost, "/api/v1/crewtak/contacts", map[string]string{"name": "Ops", "phone": "9205550142"}), crewID); w.Code != 200 {
+		t.Fatalf("add contact: %d %s", w.Code, w.Body.String())
+	}
+	w0, _ := e.do(httptest.NewRequest(http.MethodDelete, "/api/v1/crewtak/resource-blocks/contacts", nil), adminID)
+	if w0.Code != 400 || !strings.Contains(w0.Body.String(), "1 contact first") {
+		t.Fatalf("delete contacts with one: %d %s", w0.Code, w0.Body.String())
 	}
 	// A block with documents has to be emptied first.
 	w, _ := e.do(uploadRequest(t, "/api/v1/crewtak/documents", map[string]string{"category": "crash-charts"}, "B737.pdf", []byte("%PDF-1.4 x")), managerID)
@@ -268,7 +285,7 @@ func TestReorderAndDeleteBlocks(t *testing.T) {
 	if w, _ := e.do(httptest.NewRequest(http.MethodDelete, "/api/v1/crewtak/resource-blocks/crash-charts", nil), managerID); w.Code != 200 {
 		t.Fatalf("delete empty block: %d %s", w.Code, w.Body.String())
 	}
-	if got := e.blocks(adminID).keys(); got != "contacts,union,policies" {
+	if got := e.blocks(adminID).keys(); got != "contacts,union" {
 		t.Fatalf("after delete: %s", got)
 	}
 	if w, _ := e.do(httptest.NewRequest(http.MethodGet, "/api/v1/crewtak/documents?category=crash-charts", nil), adminID); w.Code != 400 {

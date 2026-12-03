@@ -91,7 +91,7 @@ func newDocTestEnv(t *testing.T) *docTestEnv {
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	if err := db.AutoMigrate(&Document{}, &DocumentVersion{}, &ResourceBlock{}, &Contact{}, &cModel.UserCircle{}, &testUserRow{}); err != nil {
+	if err := db.AutoMigrate(&Document{}, &DocumentVersion{}, &ResourceBlock{}, &ResourceModule{}, &Contact{}, &Secret{}, &SecretView{}, &cModel.UserCircle{}, &testUserRow{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	for _, u := range []testUserRow{{ID: managerID, DisplayName: "Todd", Username: "todd"}, {ID: crewID, Username: "steven"}} {

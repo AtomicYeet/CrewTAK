@@ -742,6 +742,26 @@ const docUpload = async (path, fields, file, name, tok = token) => {
   const delMade = await api('/crewtak/resource-blocks/pre-plans', { method: 'DELETE' }, token)
   const after = ((await api('/crewtak/resource-blocks', {}, token))?.res || []).map(b => b.key).join(',')
   log('RESOURCE BLOCKS ORDER + DELETE:', order?.res && reordered.startsWith('pre-plans,contacts') && delBuiltin === 400 && delMade?.res === 'pre-plans' && after === 'contacts,policies,union,crash-charts' ? 'OK' : `FAIL (${reordered} ${delBuiltin} ${JSON.stringify(delMade)} ${after})`)
+  // Passwords & PINs blocks (added 2 Dec 2026): the type is picked when the
+  // block is added; the list never carries the passwords; showing one is
+  // logged; only one phone book; a block must be empty to delete.
+  const pw = await api('/crewtak/resource-blocks', { method: 'POST', body: JSON.stringify({ kind: 'passwords', title: 'Passwords & PINs', icon: 'lock', viewAccess: 'everyone', manageAccess: 'everyone' }) }, token)
+  const pwKey = pw?.res?.key
+  const addSecret = (body, tok = token) => api('/crewtak/secrets', { method: 'POST', body: JSON.stringify({ block: pwKey, ...body }) }, tok)
+  const gate = await addSecret({ title: 'Gate 3 keypad', secret: '8675', notes: 'by hangar 3' })
+  const wifi = await addSecret({ title: 'Station Wi-Fi', username: 'crew', secret: 'hunter2 pass' }, crewTok)
+  const rawList = await fetch(`${BASE}/api/v1/crewtak/secrets?block=${pwKey}`, { headers: { Authorization: `Bearer ${crewTok}` } }).then(r => r.text()).catch(() => '')
+  let pwList = {}
+  try { pwList = JSON.parse(rawList) } catch {}
+  log('PASSWORDS ADD + LIST:', pwKey === 'passwords-pins' && pw?.res?.kind === 'passwords' && gate?.res?.id && wifi?.res?.id && (pwList.res || []).length === 2 && pwList.canManage === true ? 'OK' : `FAIL (${pwKey} ${JSON.stringify(pwList).slice(0, 200)})`,
+    '| no passwords in list:', !/8675|hunter2|v1:/.test(rawList) && !/8675/.test(JSON.stringify(gate)) ? 'OK' : 'FAIL')
+  const rev = await api(`/crewtak/secrets/${gate?.res?.id}/reveal`, { method: 'POST' }, crewTok)
+  const views = await api(`/crewtak/secrets/views?block=${pwKey}`, {}, token)
+  const crewViews = await rawStatus(`/crewtak/secrets/views?block=${pwKey}`, {}, crewTok)
+  log('PASSWORDS REVEAL + LOG:', rev?.res?.secret === '8675' && (views?.res || []).length === 1 && views.res[0].title === 'Gate 3 keypad' && crewViews === 403 ? 'OK' : `FAIL (${JSON.stringify(rev)} ${JSON.stringify(views).slice(0, 160)} ${crewViews})`)
+  const secondBook = await rawStatus('/crewtak/resource-blocks', { method: 'POST', body: JSON.stringify({ kind: 'contacts', title: 'Vendors', icon: 'contacts', viewAccess: 'everyone', manageAccess: 'everyone' }) }, token)
+  const delFull = await rawStatus(`/crewtak/resource-blocks/${pwKey}`, { method: 'DELETE' }, token)
+  log('RESOURCE BLOCK TYPES:', secondBook === 400 && delFull === 400 ? 'OK' : `FAIL (${secondBook} ${delFull})`)
 }
 // Server-side METAR.
 {
@@ -956,7 +976,7 @@ try {
   log('RESOURCES GEAR -> SETTINGS:', new URL(page.url()).pathname === '/resources/settings' ? 'OK' : `FAIL (${page.url()})`)
   await shot('11m2-resource-settings', null, { wait: 500 })
   const brows = page.locator('[data-testid^=block-row-]')
-  log('MODULE SETTINGS LIST:', (await brows.count()) === 4 ? 'OK' : `FAIL (${await brows.count()})`)
+  log('MODULE SETTINGS LIST:', (await brows.count()) === 5 ? 'OK' : `FAIL (${await brows.count()})`)
   // Add a block: admins-only uploads, PDF only.
   await page.getByTestId('block-add').click()
   await page.waitForTimeout(300)
@@ -977,11 +997,11 @@ try {
   await bform.getByRole('button', { name: /^add block$/i }).click()
   await page.waitForTimeout(1500)
   const sop = await page.getByTestId('block-row-sop-binders').innerText().catch(() => '')
-  log('MODULE SETTINGS ADD BLOCK:', (await brows.count()) === 5 && /Manage: Admins only/.test(sop) && /PDF/.test(sop) && !/Word/.test(sop) ? 'OK' : `FAIL (${await brows.count()} ${JSON.stringify(sop)})`)
+  log('MODULE SETTINGS ADD BLOCK:', (await brows.count()) === 6 && /Manage: Admins only/.test(sop) && /PDF/.test(sop) && !/Word/.test(sop) ? 'OK' : `FAIL (${await brows.count()} ${JSON.stringify(sop)})`)
   await page.getByRole('button', { name: 'Move SOP Binders up' }).click()
   await page.waitForTimeout(1500)
   const order = await brows.evaluateAll(els => els.map(e => e.dataset.testid))
-  log('MODULE SETTINGS REORDER:', order[3] === 'block-row-sop-binders' ? 'OK' : `FAIL (${order})`)
+  log('MODULE SETTINGS REORDER:', order[4] === 'block-row-sop-binders' ? 'OK' : `FAIL (${order})`)
   // Hide Union Docs.
   await page.getByRole('button', { name: 'Edit Union Docs' }).click()
   await page.waitForTimeout(300)
@@ -1010,11 +1030,61 @@ try {
   await page.waitForTimeout(300)
   await page.getByTestId('block-confirm-delete').click()
   await page.waitForTimeout(1500)
-  log('MODULE SETTINGS DELETE BLOCK:', (await brows.count()) === 4 && !/Hidden/.test(await page.getByTestId('block-row-union').innerText().catch(() => 'Hidden')) ? 'OK' : `FAIL (${await brows.count()})`)
+  log('MODULE SETTINGS DELETE BLOCK:', (await brows.count()) === 5 && !/Hidden/.test(await page.getByTestId('block-row-union').innerText().catch(() => 'Hidden')) ? 'OK' : `FAIL (${await brows.count()})`)
   await shot('11m6-crash-charts', '/resources/crash-charts', { wait: 1500 })
   log('CRASH CHARTS PAGE:', (await page.locator('[data-testid^=document-row-]').count()) === 2 ? 'OK' : 'FAIL')
 } catch (e) {
   log('MODULE SETTINGS page flow failed:', e.message)
+}
+// Passwords & PINs page (added 2 Dec 2026): masked until the eye is tapped,
+// greyed "No username", hides again after 30 s, add / delete, viewing log.
+try {
+  await shot('11m7-passwords', '/resources/passwords-pins', { wait: 2000 })
+  const srows = page.locator('[data-testid^=secret-row-]')
+  const gateRow = srows.filter({ hasText: 'Gate 3 keypad' })
+  const wifiRow = srows.filter({ hasText: 'Station Wi-Fi' })
+  const noUser = await gateRow.getByTestId('secret-username').getAttribute('data-empty').catch(() => null)
+  const noUserText = await gateRow.getByTestId('secret-username').innerText().catch(() => '')
+  const hasUser = await wifiRow.getByTestId('secret-username').getAttribute('data-empty').catch(() => 'x')
+  const masked = await gateRow.getByTestId('secret-value').innerText().catch(() => '')
+  const html = await page.content()
+  log('PASSWORDS PAGE LIST:', (await srows.count()) === 2 && masked === '••••••••' && !html.includes('8675') ? 'OK' : `FAIL (${await srows.count()} ${masked})`,
+    '| no username greyed:', noUser === 'true' && /No username/.test(noUserText) && hasUser === null ? 'OK' : `FAIL (${noUser} ${hasUser})`)
+  await gateRow.getByTestId('secret-eye').click()
+  await page.waitForTimeout(1200)
+  const shownTxt = await gateRow.getByTestId('secret-value').innerText().catch(() => '')
+  const wifiStill = await wifiRow.getByTestId('secret-value').innerText().catch(() => '')
+  await page.screenshot({ path: `${OUT}/11m8-passwords-shown.png` })
+  log('PASSWORDS EYE SHOWS ONE:', shownTxt === '8675' && wifiStill === '••••••••' ? 'OK' : `FAIL (${shownTxt} ${wifiStill})`)
+  await gateRow.getByTestId('secret-eye').click()
+  await page.waitForTimeout(300)
+  log('PASSWORDS EYE HIDES:', (await gateRow.getByTestId('secret-value').innerText().catch(() => '')) === '••••••••' ? 'OK' : 'FAIL')
+  await wifiRow.getByTestId('secret-eye').click()
+  await page.waitForTimeout(31500)
+  log('PASSWORDS AUTO-HIDE 30 S:', (await wifiRow.getByTestId('secret-value').innerText().catch(() => '')) === '••••••••' ? 'OK' : 'FAIL')
+  // Add one through the form, then delete it (two taps).
+  await page.getByTestId('secret-add').click()
+  await page.waitForTimeout(300)
+  const sf = page.getByTestId('secret-form')
+  await sf.getByLabel('Title').fill('Alarm panel')
+  await sf.getByLabel('Password or PIN').fill('2468')
+  await sf.getByLabel('Notes').fill('Front hall')
+  await page.screenshot({ path: `${OUT}/11m9-passwords-add.png` })
+  await sf.getByRole('button', { name: /^add entry$/i }).click()
+  await page.waitForTimeout(1500)
+  log('PASSWORDS ADDED THROUGH FORM:', (await srows.count()) === 3 && /Alarm panel/.test(await srows.first().innerText().catch(() => '')) ? 'OK' : `FAIL (${await srows.count()})`)
+  await page.getByTestId('secret-log-toggle').click()
+  await page.waitForTimeout(1200)
+  const logRows = page.getByTestId('secret-log-row')
+  log('PASSWORDS VIEWING LOG:', (await logRows.count()) === 3 && /viewed Station Wi-Fi/.test(await logRows.first().innerText().catch(() => '')) ? 'OK' : `FAIL (${await logRows.count()})`)
+  await shot('11m10-passwords-log', null, { wait: 300 })
+  await page.getByRole('button', { name: 'Delete Alarm panel' }).click()
+  await page.waitForTimeout(300)
+  await page.getByTestId('secret-confirm-delete').click()
+  await page.waitForTimeout(1500)
+  log('PASSWORDS DELETED THROUGH PAGE:', (await srows.count()) === 2 ? 'OK' : `FAIL (${await srows.count()})`)
+} catch (e) {
+  log('PASSWORDS page flow failed:', e.message)
 }
 // Shopping List page (added 1 Dec 2026).
 try {

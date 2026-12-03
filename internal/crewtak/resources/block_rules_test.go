@@ -90,10 +90,15 @@ func TestNormalizeBlock(t *testing.T) {
 			t.Errorf("case %d: %v", i, err)
 		}
 	}
-	// Contacts needs no file types (and drops any sent).
-	c, err := normalizeBlock(blockFields{Title: "Contacts", Icon: "contacts", ViewAccess: "everyone", ManageAccess: "managers", FileTypes: []string{"pdf"}}, KindContacts)
-	if err != nil || len(c.FileTypes) != 0 {
-		t.Errorf("contacts: %+v %v", c, err)
+	// Contacts and Passwords take no file types (and drop any sent).
+	for _, kind := range []string{KindContacts, KindPasswords} {
+		c, err := normalizeBlock(blockFields{Title: "x", Icon: "lock", ViewAccess: "everyone", ManageAccess: "managers", FileTypes: []string{"pdf"}}, kind)
+		if err != nil || len(c.FileTypes) != 0 {
+			t.Errorf("%s: %+v %v", kind, c, err)
+		}
+	}
+	if !validKind(KindPasswords) || validKind("bogus") || validKind("") {
+		t.Error("validKind")
 	}
 }
 

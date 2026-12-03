@@ -74,8 +74,6 @@ func (h *Handler) contactsUser(c *gin.Context, manage bool) (*uModel.UserDetails
 	return user, block, true
 }
 
-const contactsBlockKey = "contacts"
-
 func (h *Handler) listContacts(c *gin.Context) {
 	user, block, ok := h.contactsUser(c, false)
 	if !ok {

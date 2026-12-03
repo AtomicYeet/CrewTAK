@@ -13,12 +13,20 @@ import (
 	"unicode"
 )
 
-// Block kinds. Only document libraries can be added from Module Settings;
-// Contacts is the one phone-book block.
+// Block kinds, picked when a block is added in Module Settings. There is
+// only ever one phone book (key "contacts").
 const (
-	KindContacts  = "contacts"
-	KindDocuments = "documents"
+	KindContacts  = "contacts"  // phone book
+	KindDocuments = "documents" // document library
+	KindPasswords = "passwords" // communal passwords and PINs
 )
+
+func validKind(k string) bool {
+	return k == KindContacts || k == KindDocuments || k == KindPasswords
+}
+
+// usesFileTypes: only document libraries take uploads.
+func usesFileTypes(kind string) bool { return kind == KindDocuments }
 
 // Access levels for viewing a block and for managing what's in it.
 const (
@@ -161,6 +169,7 @@ func fileTypeAllowed(name string, types []string) error {
 var blockIcons = []string{
 	"contacts", "gavel", "handshake", "flight", "map", "folder",
 	"description", "book", "fire", "medical", "warning", "build",
+	"lock", "key",
 }
 
 func validIcon(icon string) bool {
@@ -179,6 +188,7 @@ const (
 )
 
 type blockFields struct {
+	Kind         string   `json:"kind"` // only read when adding a block
 	Title        string   `json:"title"`
 	Blurb        string   `json:"blurb"`
 	Icon         string   `json:"icon"`
@@ -188,8 +198,8 @@ type blockFields struct {
 	Hidden       bool     `json:"hidden"`
 }
 
-// normalizeBlock tidies and checks a block's settings. Contacts has no file
-// types.
+// normalizeBlock tidies and checks a block's settings. Only document blocks
+// have file types.
 func normalizeBlock(f blockFields, kind string) (blockFields, error) {
 	out := blockFields{
 		Title:        collapseSpaces(f.Title),
@@ -221,7 +231,7 @@ func normalizeBlock(f blockFields, kind string) (blockFields, error) {
 	if accessRanks[out.ManageAccess] < accessRanks[out.ViewAccess] {
 		return out, errors.New("Who can manage can't be wider than who can view")
 	}
-	if kind == KindContacts {
+	if !usesFileTypes(kind) {
 		out.FileTypes = []string{}
 	} else if len(out.FileTypes) == 0 {
 		return out, errors.New("Pick at least one file type")
@@ -275,19 +285,22 @@ type defaultBlock struct {
 	Key, Kind, Title, Blurb, Icon string
 	ViewAccess, ManageAccess      string
 	FileTypes                     []string
-	Builtin                       bool
 }
 
 // defaultBlocks: the three blocks that existed before Module Settings (same
 // access as before: anyone edits Contacts, admins + managers manage the
-// document libraries) plus Crash Charts (PDFs and pictures).
+// document libraries) plus Crash Charts (PDFs and pictures). Any of them can
+// be deleted once empty, like blocks added later.
 var defaultBlocks = []defaultBlock{
-	{"contacts", KindContacts, "Contacts", "Phone book: names, phone numbers and emails", "contacts",
-		AccessEveryone, AccessEveryone, nil, true},
+	{contactsBlockKey, KindContacts, "Contacts", "Phone book: names, phone numbers and emails", "contacts",
+		AccessEveryone, AccessEveryone, nil},
 	{CategoryPolicies, KindDocuments, "Policies", "Department policies, SOGs and procedures", "gavel",
-		AccessEveryone, AccessManagers, allFileTypes, true},
+		AccessEveryone, AccessManagers, allFileTypes},
 	{CategoryUnion, KindDocuments, "Union Docs", "Union contract (CBA), MOUs and other union documents", "handshake",
-		AccessEveryone, AccessManagers, allFileTypes, true},
+		AccessEveryone, AccessManagers, allFileTypes},
 	{"crash-charts", KindDocuments, "Crash Charts", "Aircraft crash and rescue charts", "flight",
-		AccessEveryone, AccessManagers, []string{FileTypePDF, FileTypeImage}, false},
+		AccessEveryone, AccessManagers, []string{FileTypePDF, FileTypeImage}},
 }
+
+// contactsBlockKey: the one phone book's key (and its page, /resources/contacts).
+const contactsBlockKey = "contacts"

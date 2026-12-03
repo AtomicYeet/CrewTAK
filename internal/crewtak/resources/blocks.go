@@ -2,9 +2,10 @@ package resources
 
 // Resources → Module Settings: the blocks on the Resources hub. Each crew
 // starts with Contacts, Policies, Union Docs and Crash Charts; admins and
-// managers (from the gear icon on the Resources page) can add more document
-// libraries, rename, reorder, hide, delete, and set per block who can view it
-// and who can change what's in it. Rules are in block_rules.go.
+// managers (from the gear icon on the Resources page) can add blocks of a
+// type (document library, passwords & PINs, or the one phone book), rename,
+// reorder, hide, delete any block once it's empty, and set per block who can
+// view it and who can change what's in it. Rules are in block_rules.go.
 
 import (
 	"errors"
@@ -34,7 +35,7 @@ type ResourceBlock struct {
 	ManageAccess string    `json:"manageAccess" gorm:"column:manage_access;size:10;not null"`
 	FileTypes    string    `json:"-" gorm:"column:file_types;size:60"`
 	Hidden       bool      `json:"hidden" gorm:"column:hidden"`
-	Builtin      bool      `json:"builtin" gorm:"column:builtin"`
+	Builtin      bool      `json:"-" gorm:"column:builtin"` // no longer used (all blocks delete the same way)
 	CreatedBy    int       `json:"-" gorm:"column:created_by"`
 	CreatedAt    time.Time `json:"-" gorm:"column:created_at"`
 	UpdatedBy    int       `json:"-" gorm:"column:updated_by"`
@@ -43,31 +44,51 @@ type ResourceBlock struct {
 
 func (ResourceBlock) TableName() string { return "crewtak_resource_blocks" }
 
+// ResourceModule marks that a crew has been given its starting blocks, so
+// deleting every block doesn't bring them back.
+type ResourceModule struct {
+	CircleID int       `gorm:"column:circle_id;primaryKey;autoIncrement:false"`
+	SeededAt time.Time `gorm:"column:seeded_at"`
+}
+
+func (ResourceModule) TableName() string { return "crewtak_resource_modules" }
+
 func (b ResourceBlock) access(rank int) (canView, canManage bool) {
 	return blockAccess(b.ViewAccess, b.ManageAccess, b.Hidden, rank)
 }
 
 // ensureBlocks gives a crew its starting blocks the first time Resources is
-// used. Only when the crew has none, so a deleted block doesn't come back.
+// used, once only (marked in crewtak_resource_modules), so deleted blocks
+// don't come back. A crew that already had blocks before the marker existed
+// just gets the marker.
 func ensureBlocks(db *gorm.DB, circleID int) error {
+	var marked int64
+	if err := db.Model(&ResourceModule{}).Where("circle_id = ?", circleID).Count(&marked).Error; err != nil {
+		return err
+	}
+	if marked > 0 {
+		return nil
+	}
 	var n int64
 	if err := db.Model(&ResourceBlock{}).Where("circle_id = ?", circleID).Count(&n).Error; err != nil {
 		return err
 	}
-	if n > 0 {
-		return nil
-	}
 	now := time.Now().UTC()
-	rows := make([]ResourceBlock, 0, len(defaultBlocks))
-	for i, d := range defaultBlocks {
-		rows = append(rows, ResourceBlock{
-			CircleID: circleID, Key: d.Key, Kind: d.Kind, Title: d.Title, Blurb: d.Blurb, Icon: d.Icon,
-			Position: i, ViewAccess: d.ViewAccess, ManageAccess: d.ManageAccess,
-			FileTypes: joinFileTypes(d.FileTypes), Builtin: d.Builtin, CreatedAt: now, UpdatedAt: now,
-		})
+	if n == 0 {
+		rows := make([]ResourceBlock, 0, len(defaultBlocks))
+		for i, d := range defaultBlocks {
+			rows = append(rows, ResourceBlock{
+				CircleID: circleID, Key: d.Key, Kind: d.Kind, Title: d.Title, Blurb: d.Blurb, Icon: d.Icon,
+				Position: i, ViewAccess: d.ViewAccess, ManageAccess: d.ManageAccess,
+				FileTypes: joinFileTypes(d.FileTypes), CreatedAt: now, UpdatedAt: now,
+			})
+		}
+		// Two pages loading at once may both try; the unique key keeps one set.
+		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&rows).Error; err != nil {
+			return err
+		}
 	}
-	// Two pages loading at once may both try; the unique key keeps one set.
-	return db.Clauses(clause.OnConflict{DoNothing: true}).Create(&rows).Error
+	return db.Clauses(clause.OnConflict{DoNothing: true}).Create(&ResourceModule{CircleID: circleID, SeededAt: now}).Error
 }
 
 func loadBlocks(db *gorm.DB, circleID int) ([]ResourceBlock, error) {
@@ -165,7 +186,7 @@ type blockView struct {
 	FileTypes []string `json:"fileTypes"`
 	CanView   bool     `json:"canView"`
 	CanManage bool     `json:"canManage"`
-	Count     *int64   `json:"count"` // documents or contacts; only when canView
+	Count     *int64   `json:"count"` // documents, contacts or entries; only when canView
 }
 
 func viewOfBlock(b ResourceBlock, rank int) blockView {
@@ -174,25 +195,72 @@ func viewOfBlock(b ResourceBlock, rank int) blockView {
 	return v
 }
 
-// blockCounts: documents per category, and the number of contacts.
-func blockCounts(db *gorm.DB, circleID int) (map[string]int64, int64, error) {
+// blockCounts: how many items each block holds, by block key.
+func blockCounts(db *gorm.DB, circleID int) (map[string]int64, error) {
+	counts := map[string]int64{}
 	var rows []struct {
 		Category string
 		N        int64
 	}
 	if err := db.Model(&Document{}).Select("category, COUNT(*) AS n").
 		Where("circle_id = ?", circleID).Group("category").Scan(&rows).Error; err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	docs := map[string]int64{}
 	for _, r := range rows {
-		docs[r.Category] = r.N
+		counts[r.Category] = r.N
+	}
+	var srows []struct {
+		BlockKey string
+		N        int64
+	}
+	if err := db.Model(&Secret{}).Select("block_key, COUNT(*) AS n").
+		Where("circle_id = ?", circleID).Group("block_key").Scan(&srows).Error; err != nil {
+		return nil, err
+	}
+	for _, r := range srows {
+		counts[r.BlockKey] = r.N
 	}
 	var contacts int64
 	if err := db.Model(&Contact{}).Where("circle_id = ?", circleID).Count(&contacts).Error; err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	return docs, contacts, nil
+	counts[contactsBlockKey] = contacts
+	return counts, nil
+}
+
+// blockItemCount: what's in one block (documents, contacts or entries).
+func blockItemCount(db *gorm.DB, circleID int, b *ResourceBlock) (int64, error) {
+	var n int64
+	var err error
+	switch b.Kind {
+	case KindContacts:
+		err = db.Model(&Contact{}).Where("circle_id = ?", circleID).Count(&n).Error
+	case KindPasswords:
+		err = db.Model(&Secret{}).Where("circle_id = ? AND block_key = ?", circleID, b.Key).Count(&n).Error
+	default:
+		err = db.Model(&Document{}).Where("circle_id = ? AND category = ?", circleID, b.Key).Count(&n).Error
+	}
+	return n, err
+}
+
+// itemNoun: "3 documents", "1 contact", "2 entries".
+func itemNoun(kind string, n int64) string {
+	switch kind {
+	case KindContacts:
+		if n == 1 {
+			return "contact"
+		}
+		return "contacts"
+	case KindPasswords:
+		if n == 1 {
+			return "entry"
+		}
+		return "entries"
+	}
+	if n == 1 {
+		return "document"
+	}
+	return "documents"
 }
 
 // settingsEditor returns the user when they may change Module Settings.
@@ -224,7 +292,7 @@ func (h *BlocksHandler) listBlocks(c *gin.Context) {
 		c.JSON(500, gin.H{"error": "Error loading Resources"})
 		return
 	}
-	docs, contacts, err := blockCounts(db, user.CircleID)
+	counts, err := blockCounts(db, user.CircleID)
 	if err != nil {
 		c.JSON(500, gin.H{"error": "Error loading Resources"})
 		return
@@ -238,10 +306,7 @@ func (h *BlocksHandler) listBlocks(c *gin.Context) {
 			continue
 		}
 		if v.CanView {
-			n := docs[b.Key]
-			if b.Kind == KindContacts {
-				n = contacts
-			}
+			n := counts[b.Key]
 			v.Count = &n
 		}
 		out = append(out, v)
@@ -249,7 +314,7 @@ func (h *BlocksHandler) listBlocks(c *gin.Context) {
 	c.JSON(200, gin.H{"res": out, "canEditSettings": editor})
 }
 
-// createBlock adds a document library at the bottom of the hub.
+// createBlock adds a block of the chosen type at the bottom of the hub.
 func (h *BlocksHandler) createBlock(c *gin.Context) {
 	user, db, ok := h.settingsEditor(c)
 	if !ok {
@@ -260,7 +325,15 @@ func (h *BlocksHandler) createBlock(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "Invalid request"})
 		return
 	}
-	fields, err := normalizeBlock(req, KindDocuments)
+	kind := req.Kind
+	if kind == "" {
+		kind = KindDocuments
+	}
+	if !validKind(kind) {
+		c.JSON(400, gin.H{"error": "Pick a type for the block"})
+		return
+	}
+	fields, err := normalizeBlock(req, kind)
 	if err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
@@ -287,9 +360,26 @@ func (h *BlocksHandler) createBlock(c *gin.Context) {
 	for _, k := range categories {
 		taken[k] = true
 	}
+	var secretKeys []string
+	if err := db.Model(&Secret{}).Where("circle_id = ?", user.CircleID).Distinct().Pluck("block_key", &secretKeys).Error; err != nil {
+		c.JSON(500, gin.H{"error": "Error loading Resources"})
+		return
+	}
+	for _, k := range secretKeys {
+		taken[k] = true
+	}
+	key := blockKeyFor(fields.Title, taken)
+	if kind == KindContacts {
+		// One phone book only, always at /resources/contacts.
+		if taken[contactsBlockKey] {
+			c.JSON(400, gin.H{"error": "There's already a phone book. Only one is allowed."})
+			return
+		}
+		key = contactsBlockKey
+	}
 	now := time.Now().UTC()
 	block := ResourceBlock{
-		CircleID: user.CircleID, Key: blockKeyFor(fields.Title, taken), Kind: KindDocuments,
+		CircleID: user.CircleID, Key: key, Kind: kind,
 		Title: fields.Title, Blurb: fields.Blurb, Icon: fields.Icon, Position: last + 1,
 		ViewAccess: fields.ViewAccess, ManageAccess: fields.ManageAccess,
 		FileTypes: joinFileTypes(fields.FileTypes), Hidden: fields.Hidden,
@@ -387,9 +477,8 @@ func (h *BlocksHandler) reorderBlocks(c *gin.Context) {
 	c.JSON(200, gin.H{"res": req.Keys})
 }
 
-// deleteBlock removes an added block. The starting blocks (Contacts,
-// Policies, Union Docs) can only be hidden, and a block with documents in it
-// has to be emptied first so nothing is lost by accident.
+// deleteBlock removes a block. It has to be empty first (no documents,
+// contacts or entries) so nothing is lost by accident.
 func (h *BlocksHandler) deleteBlock(c *gin.Context) {
 	user, db, ok := h.settingsEditor(c)
 	if !ok {
@@ -400,21 +489,13 @@ func (h *BlocksHandler) deleteBlock(c *gin.Context) {
 		c.JSON(404, gin.H{"error": "That block is already gone"})
 		return
 	}
-	if block.Builtin {
-		c.JSON(400, gin.H{"error": fmt.Sprintf("%s can't be deleted. Hide it instead.", block.Title)})
-		return
-	}
-	var n int64
-	if err := db.Model(&Document{}).Where("circle_id = ? AND category = ?", user.CircleID, block.Key).Count(&n).Error; err != nil {
+	n, err := blockItemCount(db, user.CircleID, block)
+	if err != nil {
 		c.JSON(500, gin.H{"error": "Error deleting block"})
 		return
 	}
 	if n > 0 {
-		noun := "documents"
-		if n == 1 {
-			noun = "document"
-		}
-		c.JSON(400, gin.H{"error": fmt.Sprintf("Delete its %d %s first, or hide the block instead.", n, noun)})
+		c.JSON(400, gin.H{"error": fmt.Sprintf("Delete its %d %s first, or hide the block instead.", n, itemNoun(block.Kind, n))})
 		return
 	}
 	if err := db.Delete(block).Error; err != nil {
