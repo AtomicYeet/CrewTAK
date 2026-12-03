@@ -1,9 +1,10 @@
 package resources
 
-// Policies and Union Docs: document libraries under Resources. Everyone on
-// the crew can view and download; crew admins and managers (and the original
-// account) can upload, rename, replace and delete. Replacing a file keeps the
-// older versions as history.
+// Document libraries under Resources (Policies, Union Docs, Crash Charts and
+// any block added in Module Settings). Who can view and who can upload,
+// rename, replace and delete is set per block (blocks.go); the starting
+// blocks let the whole crew view and admins and managers (and the original
+// account) manage. Replacing a file keeps the older versions as history.
 //
 // Files live in the normal upload storage (on disk next to the SQLite
 // database by default); the database only holds titles and file details.
@@ -21,7 +22,6 @@ import (
 
 	"donetick.com/core/config"
 	auth "donetick.com/core/internal/auth"
-	cModel "donetick.com/core/internal/circle/model"
 	uModel "donetick.com/core/internal/user/model"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -198,31 +198,31 @@ func (h *DocumentsHandler) viewOne(db *gorm.DB, doc Document) (*documentView, er
 
 // --- access --------------------------------------------------------------------
 
-// canManageDocuments: the original account owner, or a crew admin or manager.
-func canManageDocuments(db *gorm.DB, user *uModel.UserDetails) bool {
-	if user.UserType == uModel.UserTypeParent {
-		return true
-	}
-	var role string
-	err := db.Model(&cModel.UserCircle{}).Select("role").
-		Where("circle_id = ? AND user_id = ?", user.CircleID, user.ID).Scan(&role).Error
-	if err != nil {
-		return false
-	}
-	return role == string(cModel.UserRoleAdmin) || role == string(cModel.UserRoleManager)
-}
-
-func (h *DocumentsHandler) manager(c *gin.Context) (*uModel.UserDetails, bool) {
+// docUser is the signed-in user, or a 401.
+func docUser(c *gin.Context) (*uModel.UserDetails, bool) {
 	user, ok := auth.CurrentUser(c)
 	if !ok {
 		c.JSON(401, gin.H{"error": "User not authenticated"})
-		return nil, false
 	}
-	if !canManageDocuments(h.db.WithContext(c), user) {
-		c.JSON(403, gin.H{"error": "Only admins and managers can change documents"})
-		return nil, false
+	return user, ok
+}
+
+// docManager finds the document in the URL and checks the user may change
+// what's in its block (Module Settings → who can manage).
+func (h *DocumentsHandler) docManager(c *gin.Context, db *gorm.DB) (*uModel.UserDetails, *Document, *ResourceBlock, bool) {
+	user, ok := docUser(c)
+	if !ok {
+		return nil, nil, nil, false
 	}
-	return user, true
+	doc, ok := h.findDocument(c, db, user.CircleID)
+	if !ok {
+		return nil, nil, nil, false
+	}
+	block, ok := blockFor(c, db, user, doc.Category, KindDocuments, true)
+	if !ok {
+		return nil, nil, nil, false
+	}
+	return user, doc, block, true
 }
 
 func (h *DocumentsHandler) findDocument(c *gin.Context, db *gorm.DB, circleID int) (*Document, bool) {
@@ -264,7 +264,7 @@ type storedFile struct {
 
 // saveUpload checks the "file" form field and writes it to storage.
 // It writes the error response itself when it returns false.
-func (h *DocumentsHandler) saveUpload(c *gin.Context, circleID int) (*storedFile, bool) {
+func (h *DocumentsHandler) saveUpload(c *gin.Context, circleID int, block *ResourceBlock) (*storedFile, bool) {
 	fh, err := c.FormFile("file")
 	if err != nil {
 		if isTooLarge(err) {
@@ -275,6 +275,10 @@ func (h *DocumentsHandler) saveUpload(c *gin.Context, circleID int) (*storedFile
 		return nil, false
 	}
 	name := cleanFileName(fh.Filename)
+	if err := fileTypeAllowed(name, parseFileTypes(block.FileTypes)); err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return nil, false
+	}
 	f, err := fh.Open()
 	if err != nil {
 		c.JSON(400, gin.H{"error": "Could not read that file"})
@@ -314,17 +318,16 @@ func limitUpload(c *gin.Context) {
 // --- handlers ------------------------------------------------------------------
 
 func (h *DocumentsHandler) listDocuments(c *gin.Context) {
-	user, ok := auth.CurrentUser(c)
+	user, ok := docUser(c)
 	if !ok {
-		c.JSON(401, gin.H{"error": "User not authenticated"})
 		return
 	}
 	category := c.Query("category")
-	if !validCategory(category) {
-		c.JSON(400, gin.H{"error": "Unknown document category"})
+	db := h.db.WithContext(c)
+	block, ok := blockFor(c, db, user, category, KindDocuments, false)
+	if !ok {
 		return
 	}
-	db := h.db.WithContext(c)
 	var docs []Document
 	if err := db.Where("circle_id = ? AND category = ?", user.CircleID, category).Find(&docs).Error; err != nil {
 		c.JSON(500, gin.H{"error": "Error loading documents"})
@@ -335,11 +338,12 @@ func (h *DocumentsHandler) listDocuments(c *gin.Context) {
 		c.JSON(500, gin.H{"error": "Error loading documents"})
 		return
 	}
-	c.JSON(200, gin.H{"res": list, "canManage": canManageDocuments(db, user)})
+	view := viewOfBlock(*block, userRank(db, user))
+	c.JSON(200, gin.H{"res": list, "canManage": view.CanManage, "block": view})
 }
 
 func (h *DocumentsHandler) createDocument(c *gin.Context) {
-	user, ok := h.manager(c)
+	user, ok := docUser(c)
 	if !ok {
 		return
 	}
@@ -350,9 +354,9 @@ func (h *DocumentsHandler) createDocument(c *gin.Context) {
 		c.JSON(413, gin.H{"error": errDocTooBig.Error()})
 		return
 	}
-	category := c.PostForm("category")
-	if !validCategory(category) {
-		c.JSON(400, gin.H{"error": "Unknown document category"})
+	db := h.db.WithContext(c)
+	block, ok := blockFor(c, db, user, c.PostForm("category"), KindDocuments, true)
+	if !ok {
 		return
 	}
 	fileName := ""
@@ -364,16 +368,15 @@ func (h *DocumentsHandler) createDocument(c *gin.Context) {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
-	file, ok := h.saveUpload(c, user.CircleID)
+	file, ok := h.saveUpload(c, user.CircleID, block)
 	if !ok {
 		return
 	}
 	now := h.now().UTC()
 	doc := Document{
-		CircleID: user.CircleID, Category: category, Title: fields.Title, Notes: fields.Notes,
+		CircleID: user.CircleID, Category: block.Key, Title: fields.Title, Notes: fields.Notes,
 		CreatedBy: user.ID, CreatedAt: now, UpdatedBy: user.ID, UpdatedAt: now,
 	}
-	db := h.db.WithContext(c)
 	err = db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&doc).Error; err != nil {
 			return err
@@ -398,10 +401,6 @@ func (h *DocumentsHandler) createDocument(c *gin.Context) {
 }
 
 func (h *DocumentsHandler) updateDocument(c *gin.Context) {
-	user, ok := h.manager(c)
-	if !ok {
-		return
-	}
 	var req documentFields
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(400, gin.H{"error": "Invalid request"})
@@ -413,7 +412,7 @@ func (h *DocumentsHandler) updateDocument(c *gin.Context) {
 		return
 	}
 	db := h.db.WithContext(c)
-	doc, ok := h.findDocument(c, db, user.CircleID)
+	user, doc, _, ok := h.docManager(c, db)
 	if !ok {
 		return
 	}
@@ -435,17 +434,13 @@ func (h *DocumentsHandler) updateDocument(c *gin.Context) {
 
 // replaceFile uploads a new version; the old ones stay as history.
 func (h *DocumentsHandler) replaceFile(c *gin.Context) {
-	user, ok := h.manager(c)
-	if !ok {
-		return
-	}
 	db := h.db.WithContext(c)
-	doc, ok := h.findDocument(c, db, user.CircleID)
+	user, doc, block, ok := h.docManager(c, db)
 	if !ok {
 		return
 	}
 	limitUpload(c)
-	file, ok := h.saveUpload(c, user.CircleID)
+	file, ok := h.saveUpload(c, user.CircleID, block)
 	if !ok {
 		return
 	}
@@ -479,12 +474,8 @@ func (h *DocumentsHandler) replaceFile(c *gin.Context) {
 }
 
 func (h *DocumentsHandler) deleteDocument(c *gin.Context) {
-	user, ok := h.manager(c)
-	if !ok {
-		return
-	}
 	db := h.db.WithContext(c)
-	doc, ok := h.findDocument(c, db, user.CircleID)
+	_, doc, _, ok := h.docManager(c, db)
 	if !ok {
 		return
 	}
@@ -515,12 +506,8 @@ func (h *DocumentsHandler) deleteDocument(c *gin.Context) {
 // deleteVersion removes one file from a document's history. The last
 // remaining file can't be removed this way (delete the document instead).
 func (h *DocumentsHandler) deleteVersion(c *gin.Context) {
-	user, ok := h.manager(c)
-	if !ok {
-		return
-	}
 	db := h.db.WithContext(c)
-	doc, ok := h.findDocument(c, db, user.CircleID)
+	_, doc, _, ok := h.docManager(c, db)
 	if !ok {
 		return
 	}

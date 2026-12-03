@@ -686,6 +686,63 @@ const docUpload = async (path, fields, file, name, tok = token) => {
     log('DOCUMENTS CREW VIEW ONLY: FAIL (crew login failed)')
   }
 }
+// Resources → Module Settings (added 2 Dec 2026): blocks from the server,
+// Crash Charts (PDFs + pictures), per-block view / manage / hide, add,
+// reorder, delete. Admins + managers only.
+{
+  const rawStatus = async (path, opts = {}, tok) => {
+    const res = await fetch(`${BASE}/api/v1${path}`, {
+      ...opts,
+      headers: { 'Content-Type': 'application/json', ...(tok ? { Authorization: `Bearer ${tok}` } : {}) },
+    })
+    return res.status
+  }
+  const blocks = await api('/crewtak/resource-blocks', {}, token)
+  const keys = (blocks?.res || []).map(b => b.key).join(',')
+  const crashBlock = (blocks?.res || []).find(b => b.key === 'crash-charts')
+  log('RESOURCE BLOCKS LIST:', keys, keys === 'contacts,policies,union,crash-charts' && blocks?.canEditSettings === true ? 'OK' : 'FAIL',
+    '| crash charts types:', (crashBlock?.fileTypes || []).join(',') === 'pdf,image' ? 'OK' : `FAIL (${JSON.stringify(crashBlock)})`)
+  const PNG = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])], { type: 'image/png' })
+  const chart = await docUpload('/crewtak/documents', { category: 'crash-charts' }, PNG, 'Boeing_737-800.png')
+  const chartPdf = await docUpload('/crewtak/documents', { category: 'crash-charts', title: 'Airbus A320' }, SMOKE_PDF('a320'), 'a320.pdf')
+  const word = await docUpload('/crewtak/documents', { category: 'crash-charts', title: 'x' }, new Blob(['PK\x03\x04 not really']), 'charts.docx')
+  log('CRASH CHARTS UPLOAD:', chart.status === 200 && chart.body?.res?.title === 'Boeing 737-800' && chartPdf.status === 200 ? 'OK' : `FAIL (${chart.status} ${JSON.stringify(chart.body).slice(0, 160)} ${chartPdf.status})`,
+    '| word refused:', word.status === 400 && /Only PDF and image/.test(word.body?.error || '') ? 'OK' : `FAIL (${word.status} ${JSON.stringify(word.body)})`)
+  const crewTok = (await api('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'smokeshift', password: 'shift-pass-1' }) }))?.access_token
+  const putBlock = (key, body, tok = token) => api(`/crewtak/resource-blocks/${key}`, { method: 'PUT', body: JSON.stringify(body) }, tok)
+  const crewBlocks = await api('/crewtak/resource-blocks', {}, crewTok)
+  const crewMake = await rawStatus('/crewtak/resource-blocks', { method: 'POST', body: JSON.stringify({ title: 'Nope', icon: 'folder', viewAccess: 'everyone', manageAccess: 'everyone', fileTypes: ['pdf'] }) }, crewTok)
+  const crewChartUp = await docUpload('/crewtak/documents', { category: 'crash-charts', title: 'x' }, SMOKE_PDF('x'), 'x.pdf', crewTok)
+  log('RESOURCE BLOCKS CREW:', crewBlocks?.canEditSettings === false && crewMake === 403 && crewChartUp.status === 403 ? 'OK' : `FAIL (${crewBlocks?.canEditSettings} ${crewMake} ${crewChartUp.status})`)
+  // A managers-only block: crew can't see or open it.
+  const made = await api('/crewtak/resource-blocks', { method: 'POST', body: JSON.stringify({ title: 'Pre-Plans', icon: 'map', viewAccess: 'managers', manageAccess: 'managers', fileTypes: ['pdf'] }) }, token)
+  const crewKeys = ((await api('/crewtak/resource-blocks', {}, crewTok))?.res || []).map(b => b.key).join(',')
+  const crewOpen = await rawStatus('/crewtak/documents?category=pre-plans', {}, crewTok)
+  const wider = await rawStatus('/crewtak/resource-blocks', { method: 'POST', body: JSON.stringify({ title: 'Oops', icon: 'map', viewAccess: 'admins', manageAccess: 'everyone', fileTypes: ['pdf'] }) }, token)
+  log('RESOURCE BLOCKS ADD + VIEW ACCESS:', made?.res?.key === 'pre-plans' && !crewKeys.includes('pre-plans') && crewOpen === 403 && wider === 400 ? 'OK' : `FAIL (${JSON.stringify(made).slice(0, 120)} ${crewKeys} ${crewOpen} ${wider})`)
+  // Hide Union Docs from the crew, then show it again.
+  const uni = (blocks?.res || []).find(b => b.key === 'union')
+  const uniBody = { title: uni?.title, blurb: uni?.blurb, icon: uni?.icon, viewAccess: 'everyone', manageAccess: 'managers', fileTypes: uni?.fileTypes }
+  await putBlock('union', { ...uniBody, hidden: true })
+  const crewHidden = ((await api('/crewtak/resource-blocks', {}, crewTok))?.res || []).map(b => b.key).join(',')
+  const crewUnion = await rawStatus('/crewtak/documents?category=union', {}, crewTok)
+  await putBlock('union', { ...uniBody, hidden: false })
+  log('RESOURCE BLOCKS HIDE:', !crewHidden.includes('union') && crewUnion === 403 ? 'OK' : `FAIL (${crewHidden} ${crewUnion})`)
+  // Contacts: managers-only changes; crew still see it.
+  await putBlock('contacts', { title: 'Contacts', blurb: 'Phone book: names, phone numbers and emails', icon: 'contacts', viewAccess: 'everyone', manageAccess: 'managers' })
+  const crewContact = await rawStatus('/crewtak/contacts', { method: 'POST', body: JSON.stringify({ name: 'Nope', phone: '9205550100' }) }, crewTok)
+  const crewContacts = await api('/crewtak/contacts', {}, crewTok)
+  await putBlock('contacts', { title: 'Contacts', blurb: 'Phone book: names, phone numbers and emails', icon: 'contacts', viewAccess: 'everyone', manageAccess: 'everyone' })
+  log('RESOURCE BLOCKS CONTACTS ACCESS:', crewContact === 403 && crewContacts?.canManage === false && (crewContacts?.res || []).length === 2 ? 'OK' : `FAIL (${crewContact} ${crewContacts?.canManage})`)
+  // Reorder and put back; built-in blocks can't be deleted; the empty added one can.
+  const order = await api('/crewtak/resource-blocks/order', { method: 'POST', body: JSON.stringify({ keys: ['pre-plans', 'contacts', 'policies', 'union', 'crash-charts'] }) }, token)
+  const reordered = ((await api('/crewtak/resource-blocks', {}, token))?.res || []).map(b => b.key).join(',')
+  await api('/crewtak/resource-blocks/order', { method: 'POST', body: JSON.stringify({ keys: ['contacts', 'policies', 'union', 'crash-charts', 'pre-plans'] }) }, token)
+  const delBuiltin = await rawStatus('/crewtak/resource-blocks/policies', { method: 'DELETE' }, token)
+  const delMade = await api('/crewtak/resource-blocks/pre-plans', { method: 'DELETE' }, token)
+  const after = ((await api('/crewtak/resource-blocks', {}, token))?.res || []).map(b => b.key).join(',')
+  log('RESOURCE BLOCKS ORDER + DELETE:', order?.res && reordered.startsWith('pre-plans,contacts') && delBuiltin === 400 && delMade?.res === 'pre-plans' && after === 'contacts,policies,union,crash-charts' ? 'OK' : `FAIL (${reordered} ${delBuiltin} ${JSON.stringify(delMade)} ${after})`)
+}
 // Server-side METAR.
 {
   const m = await api('/crewtak/weather/metar', {}, token)
@@ -886,6 +943,70 @@ try {
   log('UNION DOCS PAGE:', (await page.locator('[data-testid^=document-row-]').count()) === 1 ? 'OK' : 'FAIL')
 } catch (e) {
   log('DOCUMENTS page flow failed:', e.message)
+}
+// Resources → Module Settings page (added 2 Dec 2026): gear on the hub,
+// add a block, reorder, hide, delete.
+try {
+  await page.goto(`${BASE}/resources`)
+  await page.waitForTimeout(2000)
+  const crash = await page.getByTestId('resources-crash-charts').innerText().catch(() => '')
+  log('RESOURCES CRASH CHARTS BLOCK:', /Crash Charts/.test(crash) && /2 documents/.test(crash) ? 'OK' : `FAIL (${JSON.stringify(crash)})`)
+  await page.getByTestId('resources-settings').click()
+  await page.waitForTimeout(1500)
+  log('RESOURCES GEAR -> SETTINGS:', new URL(page.url()).pathname === '/resources/settings' ? 'OK' : `FAIL (${page.url()})`)
+  await shot('11m2-resource-settings', null, { wait: 500 })
+  const brows = page.locator('[data-testid^=block-row-]')
+  log('MODULE SETTINGS LIST:', (await brows.count()) === 4 ? 'OK' : `FAIL (${await brows.count()})`)
+  // Add a block: admins-only uploads, PDF only.
+  await page.getByTestId('block-add').click()
+  await page.waitForTimeout(300)
+  const bform = page.getByTestId('block-form')
+  await bform.getByLabel('Name').fill('SOP Binders')
+  await bform.getByRole('button', { name: 'Icon book' }).click()
+  await bform.getByTestId('block-manage-access').getByLabel('Admins only').check({ force: true })
+  for (const t of ['Word', 'Excel', 'Pictures']) await bform.getByTestId('block-file-types').getByLabel(t).uncheck({ force: true })
+  await page.screenshot({ path: `${OUT}/11m3-resource-settings-add.png` })
+  await bform.getByRole('button', { name: /^add block$/i }).click()
+  await page.waitForTimeout(1500)
+  const sop = await page.getByTestId('block-row-sop-binders').innerText().catch(() => '')
+  log('MODULE SETTINGS ADD BLOCK:', (await brows.count()) === 5 && /Manage: Admins only/.test(sop) && /PDF/.test(sop) && !/Word/.test(sop) ? 'OK' : `FAIL (${await brows.count()} ${JSON.stringify(sop)})`)
+  await page.getByRole('button', { name: 'Move SOP Binders up' }).click()
+  await page.waitForTimeout(1500)
+  const order = await brows.evaluateAll(els => els.map(e => e.dataset.testid))
+  log('MODULE SETTINGS REORDER:', order[3] === 'block-row-sop-binders' ? 'OK' : `FAIL (${order})`)
+  // Hide Union Docs.
+  await page.getByRole('button', { name: 'Edit Union Docs' }).click()
+  await page.waitForTimeout(300)
+  await page.getByTestId('block-form').getByLabel('Hide from the Resources page').check({ force: true })
+  await page.getByTestId('block-form').getByRole('button', { name: /^save$/i }).click()
+  await page.waitForTimeout(1500)
+  log('MODULE SETTINGS HIDE:', /Hidden/.test(await page.getByTestId('block-row-union').innerText().catch(() => '')) ? 'OK' : 'FAIL')
+  await shot('11m4-resource-settings-after', null, { wait: 300 })
+  await page.goto(`${BASE}/resources`)
+  await page.waitForTimeout(2000)
+  const hubUnion = await page.getByTestId('resources-union').count()
+  const hubSop = await page.getByTestId('resources-sop-binders').innerText().catch(() => '')
+  log('RESOURCES HUB AFTER SETTINGS:', hubUnion === 0 && /SOP Binders/.test(hubSop) && /0 documents/.test(hubSop) ? 'OK' : `FAIL (${hubUnion} ${JSON.stringify(hubSop)})`)
+  await shot('11m5-resources-after-settings', null, { wait: 300 })
+  // Put things back: show Union Docs, delete the new block (two taps).
+  await page.goto(`${BASE}/resources/settings`)
+  await page.waitForTimeout(2000)
+  await page.getByRole('button', { name: 'Edit Union Docs' }).click()
+  await page.waitForTimeout(300)
+  await page.getByTestId('block-form').getByLabel('Hide from the Resources page').uncheck({ force: true })
+  await page.getByTestId('block-form').getByRole('button', { name: /^save$/i }).click()
+  await page.waitForTimeout(1500)
+  await page.getByRole('button', { name: 'Edit SOP Binders' }).click()
+  await page.waitForTimeout(300)
+  await page.getByRole('button', { name: 'Delete SOP Binders' }).click()
+  await page.waitForTimeout(300)
+  await page.getByTestId('block-confirm-delete').click()
+  await page.waitForTimeout(1500)
+  log('MODULE SETTINGS DELETE BLOCK:', (await brows.count()) === 4 && !/Hidden/.test(await page.getByTestId('block-row-union').innerText().catch(() => 'Hidden')) ? 'OK' : `FAIL (${await brows.count()})`)
+  await shot('11m6-crash-charts', '/resources/crash-charts', { wait: 1500 })
+  log('CRASH CHARTS PAGE:', (await page.locator('[data-testid^=document-row-]').count()) === 2 ? 'OK' : 'FAIL')
+} catch (e) {
+  log('MODULE SETTINGS page flow failed:', e.message)
 }
 // Shopping List page (added 1 Dec 2026).
 try {

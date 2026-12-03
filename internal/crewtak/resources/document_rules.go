@@ -1,6 +1,7 @@
 package resources
 
-// Rules for Resources → Policies and Union Docs. Standard library only so they
+// Rules for the Resources document libraries (Policies, Union Docs, Crash
+// Charts, ...). Standard library only so they
 // are easy to test. Keep the categories, file types and limits in step with
 // the frontend's src/crewtak/documents.js.
 
@@ -18,15 +19,13 @@ import (
 	"unicode"
 )
 
-// Document categories: one per Resources block.
+// Categories of the starting document blocks. A document's category is the
+// key of its Resources block (blocks.go); blocks added in Module Settings get
+// their own keys.
 const (
 	CategoryPolicies = "policies"
 	CategoryUnion    = "union"
 )
-
-func validCategory(c string) bool {
-	return c == CategoryPolicies || c == CategoryUnion
-}
 
 const (
 	// MaxDocumentBytes is the largest file accepted (50 MB).

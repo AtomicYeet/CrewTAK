@@ -1,7 +1,8 @@
 package resources
 
 // Contacts: the station phone book under Resources (name, phone, email).
-// Anyone on the crew can view, add, edit and delete. Stored only in CrewTAK
+// Who can view it and who can add, edit and delete is set on its block in
+// Module Settings (blocks.go); it starts as anyone on the crew for both. Stored only in CrewTAK
 // for now; not synced with any other address book.
 
 import (
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	auth "donetick.com/core/internal/auth"
+	uModel "donetick.com/core/internal/user/model"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -57,24 +59,41 @@ func loadContacts(db *gorm.DB, circleID int) ([]Contact, error) {
 	return list, nil
 }
 
-func (h *Handler) listContacts(c *gin.Context) {
+// contactsUser checks the signed-in user against the Contacts block: view to
+// list, manage to add / edit / delete. Writes the error response itself.
+func (h *Handler) contactsUser(c *gin.Context, manage bool) (*uModel.UserDetails, *ResourceBlock, bool) {
 	user, ok := auth.CurrentUser(c)
 	if !ok {
 		c.JSON(401, gin.H{"error": "User not authenticated"})
+		return nil, nil, false
+	}
+	block, ok := blockFor(c, h.db.WithContext(c), user, contactsBlockKey, KindContacts, manage)
+	if !ok {
+		return nil, nil, false
+	}
+	return user, block, true
+}
+
+const contactsBlockKey = "contacts"
+
+func (h *Handler) listContacts(c *gin.Context) {
+	user, block, ok := h.contactsUser(c, false)
+	if !ok {
 		return
 	}
-	list, err := loadContacts(h.db.WithContext(c), user.CircleID)
+	db := h.db.WithContext(c)
+	list, err := loadContacts(db, user.CircleID)
 	if err != nil {
 		c.JSON(500, gin.H{"error": "Error loading contacts"})
 		return
 	}
-	c.JSON(200, gin.H{"res": list})
+	_, canManage := block.access(userRank(db, user))
+	c.JSON(200, gin.H{"res": list, "canManage": canManage})
 }
 
 func (h *Handler) createContact(c *gin.Context) {
-	user, ok := auth.CurrentUser(c)
+	user, _, ok := h.contactsUser(c, true)
 	if !ok {
-		c.JSON(401, gin.H{"error": "User not authenticated"})
 		return
 	}
 	var req contactFields
@@ -106,9 +125,8 @@ func (h *Handler) createContact(c *gin.Context) {
 }
 
 func (h *Handler) updateContact(c *gin.Context) {
-	user, ok := auth.CurrentUser(c)
+	user, _, ok := h.contactsUser(c, true)
 	if !ok {
-		c.JSON(401, gin.H{"error": "User not authenticated"})
 		return
 	}
 	id, err := strconv.Atoi(c.Param("id"))
@@ -145,9 +163,8 @@ func (h *Handler) updateContact(c *gin.Context) {
 }
 
 func (h *Handler) deleteContact(c *gin.Context) {
-	user, ok := auth.CurrentUser(c)
+	user, _, ok := h.contactsUser(c, true)
 	if !ok {
-		c.JSON(401, gin.H{"error": "User not authenticated"})
 		return
 	}
 	id, err := strconv.Atoi(c.Param("id"))
