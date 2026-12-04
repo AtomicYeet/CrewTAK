@@ -77,6 +77,8 @@ func Migration(db *gorm.DB) error {
 		calModel.CalendarToken{},
 		shiftinfo.Slot{},                // CrewTAK
 		shiftinfo.AWSEvent{},            // CrewTAK
+		shiftinfo.AWSDoor{},             // CrewTAK
+		shiftinfo.AWSSettings{},         // CrewTAK
 		crewresources.Contact{},         // CrewTAK
 		crewresources.Document{},        // CrewTAK
 		crewresources.DocumentVersion{}, // CrewTAK

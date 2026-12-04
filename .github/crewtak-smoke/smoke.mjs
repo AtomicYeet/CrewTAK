@@ -576,6 +576,59 @@ const awsIds = {}
     '| ended last shift:', JSON.stringify(lastShift).includes('before this shift') ? 'OK' : 'FAIL')
   log('AWS delete:', del?.res === toDelete ? 'OK' : 'FAIL', '| delete again 404:', JSON.stringify(delAgain).includes('gone') ? 'OK' : 'FAIL')
 }
+// AWS settings: starting doors, earliest/latest window, add / rename / order /
+// remove doors (admins only), several events in one Add (all or nothing).
+{
+  const S = '/crewtak/aws-settings'
+  const H = 3600 * 1000
+  const iso = ms => new Date(ms).toISOString()
+  const now = Date.now()
+  const got = await api(S, {}, token)
+  const keys = (got?.doors || []).filter(d => !d.removed).map(d => d.key)
+  log('AWS SETTINGS LIST:', keys.join(','),
+    keys.length === 10 && keys[0] === 'bc_east' && got?.canEditSettings && got?.earliestStart === '' && got?.latestEnd === '' ? 'OK' : 'FAIL')
+  const win = await api(S, { method: 'PUT', body: JSON.stringify({ earliestStart: '5:00', latestEnd: '2300' }) }, token)
+  const badWin = await api(S, { method: 'PUT', body: JSON.stringify({ earliestStart: '2500', latestEnd: '' }) }, token)
+  log('AWS SETTINGS WINDOW:', win?.earliestStart === '0500' && win?.latestEnd === '2300' ? 'OK' : 'FAIL',
+    '| bad time rejected:', JSON.stringify(badWin).includes('Earliest') ? 'OK' : 'FAIL')
+  const crewTok = (await api('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'smokeshift', password: 'shift-pass-1' }) })).access_token
+  const crewView = await api(S, {}, crewTok)
+  const crewChange = await api(S, { method: 'PUT', body: JSON.stringify({ earliestStart: '0600' }) }, crewTok)
+  log('AWS SETTINGS CREW:', crewView?.earliestStart === '0500' && crewView?.canEditSettings === false ? 'OK' : 'FAIL',
+    '| crew cannot change:', JSON.stringify(crewChange).includes('Only admins') ? 'OK' : 'FAIL')
+  const added = await api(`${S}/doors`, { method: 'POST', body: JSON.stringify({ label: '  Smoke   Cargo Ramp ' }) }, token)
+  const newKey = added?.doors?.find(d => d.label === 'Smoke Cargo Ramp')?.key
+  const dupe = await api(`${S}/doors`, { method: 'POST', body: JSON.stringify({ label: 'tsa' }) }, token)
+  const renamed = await api(`${S}/doors/${newKey}`, { method: 'PUT', body: JSON.stringify({ label: 'Smoke Ramp' }) }, token)
+  log('AWS DOORS ADD + RENAME:', newKey, newKey && renamed?.doors?.some(d => d.key === newKey && d.label === 'Smoke Ramp') ? 'OK' : 'FAIL',
+    '| duplicate rejected:', JSON.stringify(dupe).includes('already') ? 'OK' : 'FAIL')
+  const batch = await api('/crewtak/aws', { method: 'POST', body: JSON.stringify({ events: [
+    { door: newKey, startAt: iso(now + 6 * H), endAt: iso(now + 7 * H) },
+    { door: 'tsa', startAt: iso(now + 6 * H), endAt: iso(now + 8 * H) },
+  ] }) }, token)
+  const badBatch = await api('/crewtak/aws', { method: 'POST', body: JSON.stringify({ events: [
+    { door: 'tsa', startAt: iso(now + 9 * H), endAt: iso(now + 10 * H) },
+    { door: 'front_gate', startAt: iso(now + 9 * H), endAt: iso(now + 10 * H) },
+  ] }) }, token)
+  const afterBad = (await api('/crewtak/aws', {}, token))?.res || []
+  log('AWS BATCH ADD:', Array.isArray(batch?.res) && batch.res.length === 2 ? 'OK' : 'FAIL',
+    '| bad row refuses all:', JSON.stringify(badBatch).includes('Row 2') && !afterBad.some(e => Math.abs(new Date(e.startAt) - (now + 9 * H)) < 1000) ? 'OK' : 'FAIL')
+  const reversed = [...keys, newKey].reverse()
+  const ordered = await api(`${S}/doors/order`, { method: 'POST', body: JSON.stringify({ keys: reversed }) }, token)
+  const firstNow = ordered?.doors?.find(d => !d.removed)?.key
+  await api(`${S}/doors/order`, { method: 'POST', body: JSON.stringify({ keys: [...keys, newKey] }) }, token)
+  log('AWS DOORS ORDER:', firstNow === newKey ? 'OK' : 'FAIL')
+  const removed = await api(`${S}/doors/${newKey}`, { method: 'DELETE' }, token)
+  const gone = removed?.doors?.find(d => d.key === newKey)
+  const onRemoved = await api('/crewtak/aws', { method: 'POST', body: JSON.stringify({ door: newKey, startAt: iso(now + 6 * H), endAt: iso(now + 7 * H) }) }, token)
+  const stillListed = ((await api('/crewtak/aws', {}, token))?.res || []).some(e => e.door === newKey)
+  log('AWS DOORS REMOVE:', gone?.removed === true && gone?.label === 'Smoke Ramp' ? 'OK' : 'FAIL',
+    '| removed door refused for new events:', JSON.stringify(onRemoved).includes('Pick a door') ? 'OK' : 'FAIL',
+    '| booked event kept:', stillListed ? 'OK' : 'FAIL')
+  for (const e of batch?.res || []) await api(`/crewtak/aws/${e.id}`, { method: 'DELETE' }, token)
+  // Back to no limits; the page flow below sets its own.
+  await api(S, { method: 'PUT', body: JSON.stringify({ earliestStart: '', latestEnd: '' }) }, token)
+}
 // Contacts (Resources → Contacts): create, validation, edit, list order, delete.
 {
   const add = body => api('/crewtak/contacts', { method: 'POST', body: JSON.stringify(body) }, token)
@@ -1137,8 +1190,9 @@ await page.waitForTimeout(2000)
 await page.getByRole('button', { name: /open menu/i }).first().click().catch(() => {})
 await shot('12-nav', null, { wait: 800 })
 
-// AWS page: add an event through the form (door, date, start/end, live
-// duration), then delete it with the two-tap delete.
+// AWS page: add an event through the form (date, start/end, door, live
+// duration) past the latest end so the warning must be confirmed, then delete
+// it with the two-tap delete. Also: Add a row, and the admin gear → settings.
 {
   const chi = ms => {
     const parts = Object.fromEntries(
@@ -1154,9 +1208,27 @@ await shot('12-nav', null, { wait: 800 })
     await shot('19-aws', '/aws', { wait: 2500 })
     const navHasAws = await page.getByRole('link', { name: /^AWS$/ }).count()
     log('AWS in side nav:', navHasAws > 0 ? 'OK' : 'FAIL')
+    // Latest end = the test event's start, so it ends after it.
+    await api('/crewtak/aws-settings', { method: 'PUT', body: JSON.stringify({ earliestStart: '', latestEnd: s0.hhmm }) }, token)
+    await page.reload()
+    await page.waitForTimeout(2000)
+    const gear = page.getByTestId('aws-settings')
+    log('AWS GEAR (admin):', (await gear.count()) === 1 ? 'OK' : 'FAIL')
     await page.getByRole('button', { name: /add aws event/i }).click()
     await page.waitForTimeout(400)
     const form = page.getByTestId('aws-add-line')
+    const labels = await form.locator('label').allInnerTexts()
+    const order = labels.map(l => l.trim()).filter(l => ['Date', 'Start', 'End', 'Door'].includes(l)).join(',')
+    log('AWS FORM ORDER:', order, order === 'Date,Start,End,Door' ? 'OK' : 'FAIL')
+    await page.getByTestId('aws-add-row').click()
+    await page.waitForTimeout(300)
+    const twoRows = await form.locator('[data-testid^=aws-row-]').filter({ has: page.locator('input[type=date]') }).count()
+    const twoLabel = await page.getByRole('button', { name: /^add 2 events$/i }).count()
+    await page.screenshot({ path: `${OUT}/19a-aws-two-rows.png` })
+    await page.getByRole('button', { name: /^remove row 2$/i }).click()
+    await page.waitForTimeout(300)
+    log('AWS ADD A ROW:', twoRows === 2 && twoLabel === 1 ? 'OK' : 'FAIL',
+      '| row removed:', (await form.locator('input[type=date]').count()) === 1 ? 'OK' : 'FAIL')
     await form.locator('[role=combobox]').first().click()
     await page.waitForTimeout(300)
     await page.getByRole('option', { name: 'Basement' }).click()
@@ -1167,8 +1239,17 @@ await shot('12-nav', null, { wait: 800 })
     const dur = (await page.getByTestId('aws-duration').innerText()).trim()
     log('AWS form duration:', dur, dur === '45m' ? 'OK' : 'FAIL')
     await page.screenshot({ path: `${OUT}/19b-aws-add-line.png` })
+    const outsideNote = await page.getByTestId('aws-row-1-outside').count()
     await page.getByRole('button', { name: /^add event$/i }).click()
+    await page.waitForTimeout(800)
+    const warning = page.getByTestId('aws-window-warning')
+    const warned = await warning.count()
+    await page.screenshot({ path: `${OUT}/19e-aws-window-warning.png` })
+    log('AWS WINDOW WARNING:', warned === 1 && outsideNote === 1 ? 'OK' : 'FAIL',
+      '| text:', (await warning.innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160))
+    await page.getByTestId('aws-window-confirm').click()
     await page.waitForTimeout(1500)
+    await api('/crewtak/aws-settings', { method: 'PUT', body: JSON.stringify({ earliestStart: '', latestEnd: '' }) }, token)
     const added = await page.locator('[data-testid^=aws-line-]').filter({ hasText: 'Basement' }).count()
     log('AWS added through form:', added === 1 ? 'OK' : 'FAIL')
     await shot('19c-aws-list', null, { wait: 300 })
@@ -1189,6 +1270,13 @@ await shot('12-nav', null, { wait: 800 })
     const struck = await page.locator('[data-testid^=aws-line-][data-status=done]').count()
     const later = await page.getByText('Later shifts').count()
     log('AWS page shows done/later:', `done=${struck}`, later ? 'later=OK' : 'later=FAIL')
+    await page.getByTestId('aws-settings').click()
+    await page.waitForTimeout(1500)
+    const onSettings = page.url().endsWith('/aws/settings')
+    const doorRows = await page.locator('[data-testid^=aws-door-]').filter({ has: page.locator('button') }).count()
+    await page.screenshot({ path: `${OUT}/19f-aws-settings.png`, fullPage: true })
+    log('AWS GEAR -> SETTINGS:', onSettings ? 'OK' : 'FAIL', '| door rows:', doorRows,
+      '| window boxes:', (await page.getByTestId('aws-earliest').count()) + (await page.getByTestId('aws-latest').count()) === 2 ? 'OK' : 'FAIL')
   } catch (e) {
     log('AWS page flow failed:', e.message)
   }

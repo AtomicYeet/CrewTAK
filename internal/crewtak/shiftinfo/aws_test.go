@@ -45,8 +45,12 @@ func TestValidateAWS(t *testing.T) {
 		{"ended last shift", "basement", at(6, 10, 0), at(6, 11, 0), false},
 		{"missing times", "basement", time.Time{}, time.Time{}, false},
 	}
+	doors := map[string]bool{}
+	for _, d := range StartingAWSDoors {
+		doors[d.Key] = true
+	}
 	for _, c := range cases {
-		err := validateAWS(c.door, c.start, c.end, now)
+		err := validateAWS(c.door, c.start, c.end, now, doors)
 		if (err == nil) != c.ok {
 			t.Errorf("%s: got err %v, want ok=%v", c.name, err, c.ok)
 		}

@@ -5,7 +5,9 @@ package shiftinfo
 // current 48-hour tour, struck through once they've ended.
 //
 //   - One door per event; any number of events can overlap, even on the
-//     same door.
+//     same door. The door list is set in AWS settings (aws_settings.go).
+//   - The add form can send several rows at once ({events: [...]}); they're
+//     saved together or not at all.
 //   - Separate from tasks: nothing here touches chores or the schedule.
 //   - At shift change (07:00 at the start of a new tour) events that have
 //     already ended are deleted. Events still to come, including ones loaded
@@ -25,20 +27,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// AWSDoors are the doors an event can be for, in the order the page lists
-// them. Keep in step with the frontend's src/crewtak/aws.js.
-var AWSDoors = []string{
-	"bc_east",
-	"bc_west",
-	"tsa",
-	"ff_door",
-	"united",
-	"delta",
-	"american",
-	"allegiant",
-	"salt_room",
-	"basement",
-}
+// The doors an event can be for live in AWS settings (aws_settings.go); each
+// crew starts with StartingAWSDoors (aws_rules.go).
 
 // Longest event accepted.
 const maxAWSDuration = 24 * time.Hour
@@ -55,15 +45,6 @@ type AWSEvent struct {
 
 func (AWSEvent) TableName() string { return "crewtak_aws_events" }
 
-func knownDoor(door string) bool {
-	for _, d := range AWSDoors {
-		if d == door {
-			return true
-		}
-	}
-	return false
-}
-
 // tourStartAt is 07:00 station time on the first day of the tour on duty
 // at t.
 func tourStartAt(t time.Time) time.Time {
@@ -76,10 +57,11 @@ func tourStartAt(t time.Time) time.Time {
 	return time.Date(d.Year(), d.Month(), d.Day(), shiftChangeHr, 0, 0, 0, loc)
 }
 
-// validateAWS checks a new event at time now.
-func validateAWS(door string, start, end, now time.Time) error {
+// validateAWS checks a new event at time now. doors is the set of door keys
+// on the crew's list (removed doors aren't in it).
+func validateAWS(door string, start, end, now time.Time, doors map[string]bool) error {
 	switch {
-	case !knownDoor(door):
+	case !doors[door]:
 		return errors.New("Pick a door")
 	case start.IsZero() || end.IsZero():
 		return errors.New("Set a start and end time")
@@ -160,35 +142,79 @@ type awsReq struct {
 	EndAt   time.Time `json:"endAt"`
 }
 
+// awsCreateReq is either one event (door, startAt, endAt) or several in
+// events, from the rows of the AWS page's add form.
+type awsCreateReq struct {
+	awsReq
+	Events []awsReq `json:"events"`
+}
+
+// buildAWSEvents checks every row and returns the events to save, or the
+// first problem ("Row 2: Pick a door" when there's more than one row).
+// Nothing is saved unless every row is good.
+func buildAWSEvents(rows []awsReq, now time.Time, doors map[string]bool, circleID, userID int) ([]AWSEvent, error) {
+	if len(rows) == 0 {
+		return nil, errors.New("Add at least one event")
+	}
+	if len(rows) > maxAWSBatch {
+		return nil, errors.New("Add at most 20 events at a time")
+	}
+	events := make([]AWSEvent, 0, len(rows))
+	for i, r := range rows {
+		if err := validateAWS(r.Door, r.StartAt, r.EndAt, now, doors); err != nil {
+			if len(rows) > 1 {
+				return nil, errors.New("Row " + strconv.Itoa(i+1) + ": " + err.Error())
+			}
+			return nil, err
+		}
+		events = append(events, AWSEvent{
+			CircleID:  circleID,
+			Door:      r.Door,
+			StartAt:   r.StartAt.UTC(),
+			EndAt:     r.EndAt.UTC(),
+			CreatedBy: userID,
+			CreatedAt: now.UTC(),
+		})
+	}
+	return events, nil
+}
+
 func (h *Handler) createAWS(c *gin.Context) {
 	user, ok := auth.CurrentUser(c)
 	if !ok {
 		c.JSON(401, gin.H{"error": "User not authenticated"})
 		return
 	}
-	var req awsReq
+	var req awsCreateReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(400, gin.H{"error": "Invalid request"})
 		return
 	}
-	now := time.Now()
-	if err := validateAWS(req.Door, req.StartAt, req.EndAt, now); err != nil {
+	batch := req.Events != nil
+	rows := req.Events
+	if !batch {
+		rows = []awsReq{req.awsReq}
+	}
+	db := h.db.WithContext(c)
+	doors, err := activeDoors(db, user.CircleID)
+	if err != nil {
+		c.JSON(500, gin.H{"error": "Error loading doors"})
+		return
+	}
+	events, err := buildAWSEvents(rows, time.Now(), doors, user.CircleID, user.ID)
+	if err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
-	event := AWSEvent{
-		CircleID:  user.CircleID,
-		Door:      req.Door,
-		StartAt:   req.StartAt.UTC(),
-		EndAt:     req.EndAt.UTC(),
-		CreatedBy: user.ID,
-		CreatedAt: now.UTC(),
-	}
-	if err := h.db.WithContext(c).Create(&event).Error; err != nil {
+	if err := db.Create(&events).Error; err != nil {
 		c.JSON(500, gin.H{"error": "Error saving AWS event"})
 		return
 	}
-	c.JSON(200, gin.H{"res": event})
+	if batch {
+		c.JSON(200, gin.H{"res": events})
+		return
+	}
+	c.JSON(200, gin.H{"res": events[0]})
 }
 
 func (h *Handler) deleteAWS(c *gin.Context) {
@@ -221,5 +247,17 @@ func AWSRoutes(r *gin.Engine, h *Handler, multiAuthMiddleware *auth.MultiAuthMid
 		g.GET("", h.listAWS)
 		g.POST("", h.createAWS)
 		g.DELETE("/:id", h.deleteAWS)
+	}
+	// AWS settings (aws_settings.go). GET is for everyone on the crew; the
+	// rest is admins only.
+	sg := r.Group("api/v1/crewtak/aws-settings")
+	sg.Use(multiAuthMiddleware.MiddlewareFunc())
+	{
+		sg.GET("", h.getAWSSettings)
+		sg.PUT("", h.putAWSWindow)
+		sg.POST("/doors", h.addAWSDoor)
+		sg.POST("/doors/order", h.reorderAWSDoors)
+		sg.PUT("/doors/:key", h.renameAWSDoor)
+		sg.DELETE("/doors/:key", h.removeAWSDoor)
 	}
 }
