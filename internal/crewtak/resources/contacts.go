@@ -1,6 +1,7 @@
 package resources
 
-// Contacts: the station phone book under Resources (name, phone, email).
+// Contacts: the station phone book under Resources (name, any number of
+// phone numbers each with a typed description, and an email).
 // Who can view it and who can add, edit and delete is set on its block in
 // Module Settings (blocks.go); it starts as anyone on the crew for both. Stored only in CrewTAK
 // for now; not synced with any other address book.
@@ -18,18 +19,33 @@ import (
 )
 
 type Contact struct {
-	ID        int       `json:"id" gorm:"primary_key"`
-	CircleID  int       `json:"-" gorm:"column:circle_id;not null;index"`
-	Name      string    `json:"name" gorm:"column:name;size:100;not null"`
-	Phone     string    `json:"phone" gorm:"column:phone;size:40"`
-	Email     string    `json:"email" gorm:"column:email;size:254"`
-	CreatedBy int       `json:"createdBy" gorm:"column:created_by"`
-	CreatedAt time.Time `json:"createdAt" gorm:"column:created_at"`
-	UpdatedBy int       `json:"updatedBy" gorm:"column:updated_by"`
-	UpdatedAt time.Time `json:"updatedAt" gorm:"column:updated_at"`
+	ID       int    `json:"id" gorm:"primary_key"`
+	CircleID int    `json:"-" gorm:"column:circle_id;not null;index"`
+	Name     string `json:"name" gorm:"column:name;size:100;not null"`
+	// Phone is the first number (kept for older rows and callers); Phones
+	// holds them all with their descriptions.
+	Phone     string        `json:"phone" gorm:"column:phone;size:40"`
+	Phones    ContactPhones `json:"phones" gorm:"column:phones;type:text"`
+	Email     string        `json:"email" gorm:"column:email;size:254"`
+	CreatedBy int           `json:"createdBy" gorm:"column:created_by"`
+	CreatedAt time.Time     `json:"createdAt" gorm:"column:created_at"`
+	UpdatedBy int           `json:"updatedBy" gorm:"column:updated_by"`
+	UpdatedAt time.Time     `json:"updatedAt" gorm:"column:updated_at"`
 }
 
 func (Contact) TableName() string { return "crewtak_contacts" }
+
+// withPhones fills Phones from the old single number for contacts saved
+// before a contact could have several.
+func (c Contact) withPhones() Contact {
+	if len(c.Phones) == 0 && c.Phone != "" {
+		c.Phones = ContactPhones{{Number: c.Phone}}
+	}
+	if c.Phones == nil {
+		c.Phones = ContactPhones{}
+	}
+	return c
+}
 
 type Handler struct {
 	db *gorm.DB
@@ -54,6 +70,9 @@ func loadContacts(db *gorm.DB, circleID int) ([]Contact, error) {
 	list := []Contact{}
 	if err := db.Where("circle_id = ?", circleID).Find(&list).Error; err != nil {
 		return nil, err
+	}
+	for i := range list {
+		list[i] = list[i].withPhones()
 	}
 	sortContacts(list)
 	return list, nil
@@ -108,7 +127,8 @@ func (h *Handler) createContact(c *gin.Context) {
 	contact := Contact{
 		CircleID:  user.CircleID,
 		Name:      fields.Name,
-		Phone:     fields.Phone,
+		Phone:     fields.FirstPhone(),
+		Phones:    fields.Phones,
 		Email:     fields.Email,
 		CreatedBy: user.ID,
 		CreatedAt: now,
@@ -119,7 +139,7 @@ func (h *Handler) createContact(c *gin.Context) {
 		c.JSON(500, gin.H{"error": "Error saving contact"})
 		return
 	}
-	c.JSON(200, gin.H{"res": contact})
+	c.JSON(200, gin.H{"res": contact.withPhones()})
 }
 
 func (h *Handler) updateContact(c *gin.Context) {
@@ -149,7 +169,8 @@ func (h *Handler) updateContact(c *gin.Context) {
 		return
 	}
 	contact.Name = fields.Name
-	contact.Phone = fields.Phone
+	contact.Phone = fields.FirstPhone()
+	contact.Phones = fields.Phones
 	contact.Email = fields.Email
 	contact.UpdatedBy = user.ID
 	contact.UpdatedAt = time.Now().UTC()
@@ -157,7 +178,7 @@ func (h *Handler) updateContact(c *gin.Context) {
 		c.JSON(500, gin.H{"error": "Error saving contact"})
 		return
 	}
-	c.JSON(200, gin.H{"res": contact})
+	c.JSON(200, gin.H{"res": contact.withPhones()})
 }
 
 func (h *Handler) deleteContact(c *gin.Context) {

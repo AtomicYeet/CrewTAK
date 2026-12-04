@@ -57,6 +57,8 @@ type UserCircleDetail struct {
 	CrewRank  string `json:"crewRank" gorm:"column:crew_rank"`
 	CrewQuals string `json:"crewQuals" gorm:"column:crew_quals"`
 	HireDate  string `json:"hireDate" gorm:"column:hire_date"`
+	// CrewTAK: union member (see IAFF Union module).
+	UnionMember bool `json:"unionMember" gorm:"column:union_member"`
 	// CrewTAK: 0 = the original account owner (APSadmin), 1 = crew login.
 	UserType int `json:"userType" gorm:"column:user_type"`
 }

@@ -170,6 +170,18 @@ log('login ok:', Boolean(token))
   log('CREW RANK MEMBER CANNOT SET:', memberCannotRank === 403 && memberCannotHire === 403 ? 'OK' : `FAIL (${memberCannotRank} ${memberCannotHire})`)
   const membersRk = ((await api('/circles/members', {}, shiftToken))?.res || []).find(m => m.userId === madeRk?.res?.id)
   log('CREW RANK ON MEMBERS LIST:', membersRk?.hireDate === '2012-09-15' && membersRk?.crewRank === 'CAPTAIN' && membersRk?.crewQuals === 'ARFF_FF,EMT' ? 'OK' : `FAIL (${JSON.stringify(membersRk)})`)
+  // Union member (IAFF Union module): off by default, admins tick it.
+  const madeU = await api('/users/subaccounts', { method: 'POST', body: JSON.stringify({ childName: 'smokeunion', password: 'union-pass-1', unionMember: true }) }, token)
+  const setUnion = await rawStatus('/users/subaccounts/union', { method: 'PUT', body: JSON.stringify({ userId: madeC?.res?.id, unionMember: true }) }, token)
+  const memberCannotUnion = await rawStatus('/users/subaccounts/union', { method: 'PUT', body: JSON.stringify({ userId: madeRk?.res?.id, unionMember: true }) }, shiftToken)
+  const listedU = ((await api('/users/subaccounts', {}, token))?.res || [])
+  const shiftProfile = (await api('/users/profile', {}, shiftToken))?.res
+  const membersU = ((await api('/circles/members', {}, token))?.res || []).find(m => m.userId === madeC?.res?.id)
+  log('CREW UNION MEMBER:', madeU?.res?.unionMember === true && setUnion === 200 && listedU.find(u => u.id === madeC?.res?.id)?.unionMember === true && listedU.find(u => u.id === madeRk?.res?.id)?.unionMember === false ? 'OK' : `FAIL (${JSON.stringify(madeU?.res)} ${setUnion})`,
+    '| profile:', shiftProfile?.unionMember === true ? 'OK' : 'FAIL',
+    '| members list:', membersU?.unionMember === true ? 'OK' : 'FAIL',
+    '| crew cannot set:', memberCannotUnion === 403 ? 'OK' : `FAIL (${memberCannotUnion})`)
+  await rawStatus(`/users/subaccounts/${madeU?.res?.id}`, { method: 'DELETE' }, token)
 
   // Force list + OT log (Schedule module, added 28 Nov 2026). A/B/C crew
   // only, least OT hours this year first; holdovers under 4 h are a Hold,
@@ -646,6 +658,11 @@ const awsIds = {}
     '| short phone:', JSON.stringify(badPhone).includes('too short') ? 'OK' : 'FAIL')
   const edited = await api(`/crewtak/contacts/${pam?.res?.id}`, { method: 'PUT', body: JSON.stringify({ name: 'Pam Sanders', phone: '9205550199', email: 'pam@example.com' }) }, token)
   log('CONTACTS EDIT:', edited?.res?.phone === '9205550199' ? 'OK' : 'FAIL')
+  const multi = await add({ name: 'Smoke Multi Phone', email: 'multi@example.gov', phones: [{ number: '920-867-5309', label: 'Cell' }, { number: '19208675310', label: 'Office' }] })
+  const badMulti = await add({ name: 'Bad Multi', phones: [{ number: '4567', label: '' }, { number: '', label: 'Office' }] })
+  log('CONTACTS SEVERAL PHONES API:', multi?.res?.phones?.length === 2 && multi?.res?.phones?.[1]?.label === 'Office' && multi?.res?.phone === '920-867-5309' ? 'OK' : `FAIL (${JSON.stringify(multi)})`,
+    '| description without number:', JSON.stringify(badMulti).includes('Phone 2') ? 'OK' : 'FAIL')
+  await api(`/crewtak/contacts/${multi?.res?.id}`, { method: 'DELETE' }, token)
   const del = await api(`/crewtak/contacts/${gone?.res?.id}`, { method: 'DELETE' }, token)
   const delAgain = await api(`/crewtak/contacts/${gone?.res?.id}`, { method: 'DELETE' }, token)
   const list = (await api('/crewtak/contacts', {}, token))?.res || []
@@ -941,7 +958,7 @@ try {
   await page.waitForTimeout(400)
   const err = await page.getByTestId('contact-error').innerText().catch(() => '')
   log('CONTACTS FORM NEEDS PHONE/EMAIL:', /phone number or an email/.test(err) ? 'OK' : `FAIL (${JSON.stringify(err)})`)
-  await form.getByLabel('Phone').fill('1 920 555 0100 ext 12')
+  await form.getByLabel('Phone', { exact: true }).fill('1 920 555 0100 ext 12')
   await page.screenshot({ path: `${OUT}/11i-contacts-add.png` })
   await form.getByRole('button', { name: /^add contact$/i }).click()
   await page.waitForTimeout(1500)
@@ -958,10 +975,25 @@ try {
   await page.getByRole('button', { name: 'Edit TSA Checkpoint' }).click()
   await page.waitForTimeout(300)
   await page.getByTestId('contact-form').getByLabel('Email').fill('tsa@example.gov')
+  // A second number with a typed description.
+  await page.getByTestId('contact-form').getByLabel('Description for phone 1').fill('Checkpoint desk')
+  await page.getByTestId('contact-add-phone').click()
+  await page.waitForTimeout(200)
+  await page.getByTestId('contact-form').getByLabel('Phone 2', { exact: true }).fill('920-555-0101')
+  await page.getByTestId('contact-form').getByLabel('Description for phone 2').fill('Supervisor cell')
+  await page.screenshot({ path: `${OUT}/11k-contacts-two-phones.png` })
   await page.getByTestId('contact-form').getByRole('button', { name: /^save$/i }).click()
   await page.waitForTimeout(1500)
   const mail = await tsa.first().locator('a[href^="mailto:"]').count()
   log('CONTACTS EDIT THROUGH PAGE:', mail === 1 ? 'OK' : 'FAIL')
+  const tels = await tsa.first().locator('a[href^="tel:"]').count()
+  const tsaText2 = await tsa.first().innerText().catch(() => '')
+  log('CONTACTS SEVERAL PHONES:', tels === 2 && /Supervisor cell/.test(tsaText2) && /Checkpoint desk/.test(tsaText2) ? 'OK' : `FAIL (${tels} ${JSON.stringify(tsaText2)})`)
+  await page.getByLabel('Search contacts').fill('supervisor')
+  await page.waitForTimeout(300)
+  log('CONTACTS SEARCH DESCRIPTION:', (await rows.count()) === 1 ? 'OK' : `FAIL (${await rows.count()})`)
+  await page.getByLabel('Search contacts').fill('')
+  await page.waitForTimeout(300)
   await shot('11j-contacts-after-add', null, { wait: 300 })
   await page.getByRole('button', { name: 'Delete TSA Checkpoint' }).click()
   await page.waitForTimeout(300)
@@ -1179,6 +1211,21 @@ try {
   log('SHOPPING DELETED THROUGH PAGE:', (await rows.filter({ hasText: 'C-batteries' }).count()) === 0 && (await rows.count()) === 3 ? 'OK' : 'FAIL')
 } catch (e) {
   log('SHOPPING page flow failed:', e.message)
+}
+// IAFF Union: the smoke account (APSadmin) isn't a union member, so no nav
+// item and the page says it's members only.
+{
+  const unionLink = await page.getByRole('link', { name: /^IAFF Union$/ }).count()
+  await page.goto(`${BASE}/union`)
+  await page.waitForTimeout(1500)
+  const notMember = await page.getByTestId('union-not-member').count()
+  log('IAFF UNION HIDDEN FOR NON-MEMBER:', unionLink === 0 && notMember === 1 ? 'OK' : `FAIL (${unionLink} ${notMember})`)
+  // Crew Users shows the box.
+  await page.goto(`${BASE}/settings/subaccounts`)
+  await page.waitForTimeout(2000)
+  const boxes = await page.getByTestId('crew-union').count()
+  await page.screenshot({ path: `${OUT}/24-crew-union.png`, fullPage: true })
+  log('CREW USERS UNION BOX:', boxes > 0 ? 'OK' : `FAIL (${boxes} on ${page.url()})`)
 }
 for (const name of ['Schedule', 'Live Map', 'Fire Extinguishers', 'Pass-On Log', 'Resources', 'Shopping List']) {
   const inNav = await page.getByRole('link', { name: new RegExp(`^${name}$`) }).count()

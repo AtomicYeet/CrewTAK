@@ -5,8 +5,12 @@ package resources
 // Keep in step with the frontend's src/crewtak/contacts.js.
 
 import (
+	"database/sql/driver"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/mail"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -18,13 +22,73 @@ const (
 	// Short internal extensions (e.g. 4 digits) are fine; anything with
 	// fewer digits than this isn't a phone number.
 	minPhoneDigits = 3
+	// Phones per contact (e.g. Airport Public Safety has four communal
+	// phones) and the length of each one's description ("Cell", "Office").
+	maxContactPhones     = 10
+	maxContactPhoneLabel = 30
 )
 
-// contactFields is what a person types in for a contact.
+// ContactPhone is one number on a contact with an optional typed
+// description, e.g. {"920-867-5309", "Cell"}.
+type ContactPhone struct {
+	Number string `json:"number"`
+	Label  string `json:"label"`
+}
+
+// ContactPhones is stored as JSON text in crewtak_contacts.phones.
+type ContactPhones []ContactPhone
+
+func (p ContactPhones) Value() (driver.Value, error) {
+	if len(p) == 0 {
+		return "", nil
+	}
+	b, err := json.Marshal(p)
+	return string(b), err
+}
+
+func (p *ContactPhones) Scan(v interface{}) error {
+	var raw []byte
+	switch t := v.(type) {
+	case nil:
+		*p = nil
+		return nil
+	case []byte:
+		raw = t
+	case string:
+		raw = []byte(t)
+	default:
+		return fmt.Errorf("can't read phones from %T", v)
+	}
+	if strings.TrimSpace(string(raw)) == "" {
+		*p = nil
+		return nil
+	}
+	return json.Unmarshal(raw, p)
+}
+
+// contactFields is what a person types in for a contact. Phones is the list
+// from the form; Phone is the older single number, still accepted when
+// Phones isn't sent.
 type contactFields struct {
-	Name  string `json:"name"`
-	Phone string `json:"phone"`
-	Email string `json:"email"`
+	Name   string         `json:"name"`
+	Phone  string         `json:"phone"`
+	Email  string         `json:"email"`
+	Phones []ContactPhone `json:"phones"`
+}
+
+// contactValues is a tidied, checked contact.
+type contactValues struct {
+	Name   string
+	Email  string
+	Phones ContactPhones
+}
+
+// FirstPhone is the first number, kept in the old phone column.
+func (v contactValues) FirstPhone() string {
+	if len(v.Phones) == 0 {
+		return ""
+	}
+	return v.Phones[0].Number
 }
 
 // collapseSpaces trims and turns any run of whitespace into one space.
@@ -44,38 +108,70 @@ func phoneAllowed(r rune) bool {
 	return strings.ContainsRune("extEXT", r)
 }
 
+// checkPhone checks one number (already tidied).
+func checkPhone(number string) error {
+	digits := 0
+	for _, r := range number {
+		if !phoneAllowed(r) {
+			return errors.New("That phone number has characters it shouldn't")
+		}
+		if unicode.IsDigit(r) {
+			digits++
+		}
+	}
+	if digits < minPhoneDigits {
+		return errors.New("That phone number is too short")
+	}
+	if len(number) > maxContactPhone {
+		return errors.New("Phone number can be at most 40 characters")
+	}
+	return nil
+}
+
 // normalizeContact tidies a contact and checks it. Name is required, plus at
-// least one of phone or email. The phone is kept as typed (spaces tidied);
-// the email is lowercased.
-func normalizeContact(in contactFields) (contactFields, error) {
-	out := contactFields{
+// least one phone number or an email. Numbers are kept as typed (spaces
+// tidied), each with an optional description; rows left completely empty are
+// dropped. The email is lowercased.
+func normalizeContact(in contactFields) (contactValues, error) {
+	out := contactValues{
 		Name:  collapseSpaces(in.Name),
-		Phone: collapseSpaces(in.Phone),
 		Email: strings.ToLower(strings.TrimSpace(in.Email)),
+	}
+	rows := in.Phones
+	if rows == nil && strings.TrimSpace(in.Phone) != "" {
+		rows = []ContactPhone{{Number: in.Phone}}
+	}
+	for _, r := range rows {
+		p := ContactPhone{Number: collapseSpaces(r.Number), Label: collapseSpaces(r.Label)}
+		if p.Number == "" && p.Label == "" {
+			continue
+		}
+		out.Phones = append(out.Phones, p)
 	}
 	switch {
 	case out.Name == "":
 		return out, errors.New("Enter a name")
 	case len([]rune(out.Name)) > maxContactName:
 		return out, errors.New("Name can be at most 100 characters")
-	case out.Phone == "" && out.Email == "":
+	case len(out.Phones) == 0 && out.Email == "":
 		return out, errors.New("Add a phone number or an email")
+	case len(out.Phones) > maxContactPhones:
+		return out, errors.New("A contact can have at most 10 phone numbers")
 	}
-	if out.Phone != "" {
-		digits := 0
-		for _, r := range out.Phone {
-			if !phoneAllowed(r) {
-				return out, errors.New("That phone number has characters it shouldn't")
-			}
-			if unicode.IsDigit(r) {
-				digits++
-			}
+	many := len(out.Phones) > 1
+	for i, p := range out.Phones {
+		prefix := ""
+		if many {
+			prefix = "Phone " + strconv.Itoa(i+1) + ": "
 		}
-		if digits < minPhoneDigits {
-			return out, errors.New("That phone number is too short")
+		if p.Number == "" {
+			return out, errors.New(prefix + "Enter the number for " + p.Label)
 		}
-		if len(out.Phone) > maxContactPhone {
-			return out, errors.New("Phone number can be at most 40 characters")
+		if err := checkPhone(p.Number); err != nil {
+			return out, errors.New(prefix + err.Error())
+		}
+		if len([]rune(p.Label)) > maxContactPhoneLabel {
+			return out, errors.New(prefix + "Descriptions can be at most 30 characters")
 		}
 	}
 	if out.Email != "" {

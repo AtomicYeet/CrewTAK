@@ -1488,6 +1488,14 @@ type CreateChildUserRequest struct {
 	CrewRank       string   `json:"crewRank"`
 	Qualifications []string `json:"qualifications"`
 	HireDate       string   `json:"hireDate"`
+	// Union member (IAFF); off unless ticked.
+	UnionMember bool `json:"unionMember"`
+}
+
+// UpdateUnionMemberRequest ticks or unticks someone as a union member.
+type UpdateUnionMemberRequest struct {
+	UserID      int  `json:"userId" binding:"required"`
+	UnionMember bool `json:"unionMember"`
 }
 
 // UpdateCrewRankRequest sets (or, when empty, clears) someone's rank.
@@ -1589,6 +1597,7 @@ type ChildUserResponse struct {
 	CrewRank       string   `json:"crewRank"`
 	Qualifications []string `json:"qualifications"`
 	HireDate       string   `json:"hireDate"`
+	UnionMember    bool     `json:"unionMember"`
 }
 
 // crewManager returns the signed-in (non-impersonated) user if they may
@@ -1716,6 +1725,7 @@ func (h *Handler) createChildUser(c *gin.Context) {
 		CrewRank:     crewRank,
 		CrewQuals:    crewQuals,
 		HireDate:     hireDate,
+		UnionMember:  req.UnionMember,
 		Email:        email,
 		CreatedAt:    time.Now().UTC(),
 		UpdatedAt:    time.Now().UTC(),
@@ -1757,6 +1767,7 @@ func (h *Handler) createChildUser(c *gin.Context) {
 		CrewRank:       createdUser.CrewRank,
 		Qualifications: uModel.SplitCrewQuals(createdUser.CrewQuals),
 		HireDate:       createdUser.HireDate,
+		UnionMember:    createdUser.UnionMember,
 	}})
 }
 
@@ -1872,6 +1883,28 @@ func (h *Handler) updateCrewQuals(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"res": gin.H{"userId": req.UserID, "qualifications": uModel.SplitCrewQuals(quals)}})
+}
+
+// updateUnionMember ticks or unticks a crew login as a union member (who
+// can see the IAFF Union module). Crew admins only.
+func (h *Handler) updateUnionMember(c *gin.Context) {
+	manager, ok := h.crewManager(c)
+	if !ok {
+		return
+	}
+	var req UpdateUnionMemberRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if _, ok := h.managedCrewUser(c, manager, req.UserID); !ok {
+		return
+	}
+	if err := h.userRepo.UpdateUnionMember(c.Request.Context(), req.UserID, req.UnionMember); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update union member"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"res": gin.H{"userId": req.UserID, "unionMember": req.UnionMember}})
 }
 
 // updateHireDate sets or clears a crew login's hire date. Crew admins only.
@@ -2044,6 +2077,7 @@ func (h *Handler) getChildUsers(c *gin.Context) {
 			CrewRank:       child.CrewRank,
 			Qualifications: uModel.SplitCrewQuals(child.CrewQuals),
 			HireDate:       child.HireDate,
+			UnionMember:    child.UnionMember,
 		})
 	}
 
@@ -2158,6 +2192,7 @@ func Routes(router *gin.Engine, h *Handler, jwtAuth *jwt.GinJWTMiddleware, multi
 		userRoutes.PUT("/subaccounts/rank", h.updateCrewRank)
 		userRoutes.PUT("/subaccounts/qualifications", h.updateCrewQuals)
 		userRoutes.PUT("/subaccounts/hire-date", h.updateHireDate)
+		userRoutes.PUT("/subaccounts/union", h.updateUnionMember)
 		userRoutes.DELETE("/subaccounts/:id", h.deleteChildUser)
 	}
 

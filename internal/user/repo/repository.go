@@ -205,6 +205,11 @@ func (r *UserRepository) UpdateCrewQuals(c context.Context, userID int, quals st
 	return r.db.WithContext(c).Model(&uModel.User{}).Where("id = ?", userID).Update("crew_quals", quals).Error
 }
 
+// UpdateUnionMember sets whether a user is a union member (CrewTAK).
+func (r *UserRepository) UpdateUnionMember(c context.Context, userID int, member bool) error {
+	return r.db.WithContext(c).Model(&uModel.User{}).Where("id = ?", userID).Update("union_member", member).Error
+}
+
 // UpdateHireDate sets a user's hire date (YYYY-MM-DD, "" clears it).
 func (r *UserRepository) UpdateHireDate(c context.Context, userID int, hireDate string) error {
 	return r.db.WithContext(c).Model(&uModel.User{}).Where("id = ?", userID).Update("hire_date", hireDate).Error

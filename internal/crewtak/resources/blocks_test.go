@@ -46,6 +46,7 @@ func newBlockTestEnv(t *testing.T) *docTestEnv {
 	cg.Use(setUser)
 	cg.GET("", ch.listContacts)
 	cg.POST("", ch.createContact)
+	cg.PUT("/:id", ch.updateContact)
 	cg.DELETE("/:id", ch.deleteContact)
 	sh := &SecretsHandler{db: e.db, key: []byte("secret"), now: time.Now}
 	sg := e.r.Group("api/v1/crewtak/secrets")

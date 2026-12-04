@@ -30,6 +30,9 @@ type User struct {
 	CrewQuals string `json:"crewQuals" gorm:"column:crew_quals;default:''"`
 	// CrewTAK: hire date as YYYY-MM-DD (empty when not set). Drives seniority.
 	HireDate string `json:"hireDate" gorm:"column:hire_date;default:''"`
+	// CrewTAK: union member (IAFF). Only union members see the IAFF Union
+	// module. Set on Settings → Crew Users; off by default.
+	UnionMember bool `json:"unionMember" gorm:"column:union_member;default:false;not null"`
 	// Parent-Child relationship fields
 	ParentUserID *int     `json:"parentUserId,omitempty" gorm:"column:parent_user_id;index"`
 	UserType     UserType `json:"userType" gorm:"column:user_type;default:0"`
