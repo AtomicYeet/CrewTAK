@@ -1,0 +1,68 @@
+URL: http://localhost:2021/log
+
+Completion log
+
+Fri 27 Nov 2026 00:00 – Fri 4 Dec 2026 13:53 · 2 entries
+
+CSV
+Print
+Period
+Last 7 days
+Person
+Everyone
+Shift
+All shifts
+Status
+Done and skipped
+Date	Start	End	Duration	Task	Completed by	Shift	Status	Notes
+Fri 4 Dec	13:51	13:51	00:00:04	
+
+Wash and Detail Airport 5132
+
+	Crew Test	
+A
+	
+Done
+	
+
+
+Fri 4 Dec		13:51	—	
+
+Daily Truck Inspections/SCBA Inspections
+
+	Crew Test	
+A
+	
+Done
+	
+
+All good
+
+Daily Truck Inspections/SCBA Inspections
+Done
+A Shift
+Completed by
+
+Crew Test
+
+Date
+
+Friday 4 December 2026
+
+Start
+
+—
+
+End
+
+Fri 4 Dec 13:51
+
+Duration
+
+—
+
+Notes
+
+All good
+
+Open task

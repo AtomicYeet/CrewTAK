@@ -1,0 +1,126 @@
+URL: http://localhost:2021/shift
+
+Shift Info
+
+13:53
+
+Friday 4 December 2026
+
+A Shift · Day 2
+
+CREW OFFICER
+
+Crew Officer
+
+→
+
+Tap to assign
+
+Takes the Captain's phone back at 07:00 on Day 2, swapping with whoever has it.
+
+PHONE ASSIGNMENTS
+
+CAPTAIN'S
+Smoke Force A
+FIREFIGHTER 1
+
+Tap to assign
+
+FIREFIGHTER 2
+
+Tap to assign
+
+OPS
+
+Tap to assign
+
+WATCH TIMES
+
+Day 1
+
+8p – 1130p
+
+→
+
+Smoke Force A
+
+1130p – 3a
+
+→
+
+Tap to assign
+
+3a – 7a
+
+→
+
+Tap to assign
+
+Day 2
+Today
+
+8p – 1130p
+
+→
+
+Tap to assign
+
+1130p – 3a
+
+→
+
+Smoke Force A
+
+3a – 7a
+
+→
+
+Tap to assign
+
+COMPANY ASSIGNMENTS
+
+5181 Crash Truck
+
+→
+
+Smoke Force A
+
+5182 Crash Truck
+
+→
+
+Tap to assign
+
+5184 Fire/EMS
+
+→
+
+Tap to assign
+
+5132 EMS
+
+→
+
+Tap to assign
+
+DINNER PLANS
+
+Day 1
+
+Cooking
+
+→
+
+Smoke Force A
+
+21/255
+Day 2
+Today
+
+Cooking
+
+→
+
+Tap to assign
+
+0/255

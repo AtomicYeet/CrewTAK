@@ -1,0 +1,150 @@
+URL: http://localhost:2021/display
+
+TODAY
+
+50° / 41°
+
+Chance Light Rain · 50%
+
+TOMORROW
+
+46° / 41°
+
+Slight Chance Drizzle then Cloudy
+
+FRI, DECEMBER 4
+
+13:57|19:57Z
+
+WANING CRESCENT
+
+A SHIFT · DAY 2
+
+17 Hours and 3 Minutes
+until shift change
+
+KATW METAR
+
+KATW 041945Z 16005KT 1 1/4SM -DZ BR OVC002 10/10 A2972
+
+Now 50°F
+
+12 min ago
+
+CREW OFFICER
+
+—
+
+PHONES
+
+Captain
+
+—
+
+FF1
+
+—
+
+FF2
+
+Smoke Force A
+
+Ops
+
+—
+
+WATCH · DAY 1
+
+8p – 1130p
+
+Smoke Force A
+
+1130p – 3a
+
+—
+
+3a – 7a
+
+—
+
+WATCH · DAY 2
+
+8p – 1130p
+
+—
+
+1130p – 3a
+
+Smoke Force A
+
+3a – 7a
+
+—
+
+RIG ASSIGNMENTS
+
+5181 Crash
+
+Smoke Force A
+
+5182 Crash
+
+—
+
+5184 Fire/EMS
+
+Smoke Force A
+
+5132 EMS
+
+—
+
+DINNER
+
+CHEF
+
+WHAT'S THE DISH?
+
+DAY 1
+
+Smoke Force A
+
+Tacos, rice and beans
+
+DAY 2
+
+Smoke Force A
+
+Burgers and fries
+
+AWS
+
+DAY 1
+
+—
+
+DAY 2
+
+Delta
+
+1223–1323
+
+1h
+
+BC East
+
+1343–1443
+
+NOW
+
+American
+
+1553–1653
+
+1h
+
+BC East
+
+1553–1638
+
+45m

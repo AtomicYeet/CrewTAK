@@ -1,0 +1,260 @@
+login ok: true
+SIGNUP CLOSED: OK
+CREW USER USERNAME: smokemember OK
+CREW USER DUPLICATE REJECTED: OK
+CREW USER PLAIN LOGIN (any case): OK
+MEMBER CANNOT MANAGE USERS: OK
+PROMOTED ADMIN CAN LIST USERS: OK
+PROMOTED ADMIN CAN ADD USER: OK
+PROMOTED ADMIN CAN RESET PASSWORD: OK
+PROMOTED ADMIN CAN DELETE USER: OK
+CREW SHIFT ON CREATE: OK
+CREW SHIFT SET: OK | bad value rejected: OK | on crew members: OK
+CREW SHIFT MEMBER CANNOT SET: OK
+CREW ROLE ON CREATE: OK
+CREW ROLE BAD ON CREATE REJECTED: OK
+CREW ROLE SET: OK | bad value rejected: OK
+CREW ROLE MEMBER CANNOT SET: OK
+CREW EMAIL ON CREATE: OK
+CREW EMAIL OPTIONAL: OK
+CREW EMAIL SET: OK | bad rejected: OK | duplicate rejected: OK
+CREW EMAIL CLEAR: OK
+CREW EMAIL MEMBER CANNOT SET: OK
+CREW RANK ON CREATE: OK
+CREW RANK SET: OK | quals: OK | hire date: OK | bad rejected: OK
+CREW RANK MEMBER CANNOT SET: OK
+CREW RANK ON MEMBERS LIST: OK
+CREW UNION MEMBER: OK | profile: OK | members list: OK | crew cannot set: OK
+OT LOG CREATE: OK | holdover 3.5 h is Hold: OK | holdover 5 h is OT Forced: OK
+OT LOG CHECKS: OK | member cannot log: OK
+FORCE LIST ORDER: OK | member sees it, cannot manage: OK
+FORCE LIST NEXT UP: OK
+FORCE LIST TEST DATA LOAD: OK | member cannot: OK
+FORCE LIST TEST DATA CLEAR: OK
+OT LOG LIST: OK
+CREW JOIN REMOVED: OK
+IMPERSONATION IGNORED: OK
+created chores: [1,2,3,4,5,6,7,8]
+project created: 1
+UNDO result: {"message":"Successfully undid completion action","res":{"completionActions":null,"id":4,"name":"Take out Station Garbag | due after undo: 2026-12-05T03:00:00Z | original due: 2026-12-05T03:00:00Z
+PHOTO upload: 200 {"sign":"profiles/1/c06412fe-593a-437b-8dba-7e0c73f05dbf.png"}
+PHOTO fetch: 200 image/png http://localhost:2021/api/v1/assets/profiles/1/c06412fe-593a-437b-8dba-7e0c73f05dbf.png
+after login url: http://localhost:2021/home
+shot 01-home: http://localhost:2021/home
+shot 01b-home-quick-add: http://localhost:2021/home
+shot 02-tasks: http://localhost:2021/tasks
+REDIRECT /chores -> /tasks
+shot 02b-tasks-repeats: http://localhost:2021/tasks
+REPEATS daily truck occurrences on /tasks: 14 OK
+shot 02c-tasks-all-projects: http://localhost:2021/tasks?project=all
+ALL PROJECTS shows project task: OK | shows default task: OK
+shot 02d-tasks-calendar: http://localhost:2021/tasks?project=all
+shot 03-create: http://localhost:2021/tasks/create
+shot 04-create-custom-repeat: http://localhost:2021/tasks/create
+shot 05-quick-add: http://localhost:2021/tasks
+shot 06-task-view: http://localhost:2021/tasks/1
+shot 06b-task-menu: http://localhost:2021/tasks/1
+shot 07-log: http://localhost:2021/log
+shot 07b-log-entry: http://localhost:2021/log
+shot 07c-shift-info-empty: http://localhost:2021/shift
+shot 07d-shift-info-picker: http://localhost:2021/shift
+SHIFT INFO captain after reload: "Captain'sSmoke Force A" | expected to contain: "Smoke Force A" OK
+WATCH DAY 2 after reload: Day 2 Today 8p – 1130p → Tap to assign 1130p – 3a → Smoke Force A 3a – 7a → Tap to assign CHECK
+DINNER DAY 1 after reload: Day 1 Cooking → Smoke Force A 21/255 | note: "Tacos, rice and beans" OK
+shot 07e-shift-info-filled: http://localhost:2021/shift
+API PUT /crewtak/shift-info -> 400 {"error":"Unknown tour or slot"}
+RIG slot/user mismatch rejected: OK
+WATCH one-per-person, RIGS many-to-many: {"company.5132.u1":1,"company.5181.u1":1,"phone.ff1":null,"phone.ops":1,"sleep.1.0":null,"sleep.1.2":1,"sleep.2.1":1} OK
+PHONES one-per-person: {"phone.ff1":null,"phone.ops":1} | cleared: ["phone.ff1"] OK
+API PUT /crewtak/shift-info -> 400 {"error":"Keep the description to 255 characters"}
+API PUT /crewtak/shift-info -> 400 {"error":"Unknown tour or slot"}
+DINNER API: {"tour":"2030-02-01","slot":"dinner.2.note","userId":null,"note":"Chili night","updatedBy":1,"updatedAt":"2026-12-04T19:53:32.936896342Z"} OK | 256 chars rejected: OK | note+user rejected: OK
+API POST /crewtak/aws -> 400 {"error":"Pick a door"}
+API POST /crewtak/aws -> 400 {"error":"End time must be after the start time"}
+API POST /crewtak/aws -> 400 {"error":"An AWS event can be at most 24 hours long"}
+API POST /crewtak/aws -> 400 {"error":"That event ended before this shift started"}
+API DELETE /crewtak/aws/6 -> 404 {"error":"That event is already gone"}
+AWS created: {"running":1,"upcoming":2,"done":3,"overlap":4,"later":5} OK 
+AWS list: delta,bc_east,american,bc_east,allegiant OK
+AWS rejects bad door: OK | end before start: OK | >24h: OK | ended last shift: OK
+AWS delete: OK | delete again 404: OK
+AWS SETTINGS LIST: bc_east,bc_west,tsa,ff_door,united,delta,american,allegiant,salt_room,basement OK
+API PUT /crewtak/aws-settings -> 400 {"error":"Earliest event start: Use a 24-hour time like 0500"}
+AWS SETTINGS WINDOW: OK | bad time rejected: OK
+API PUT /crewtak/aws-settings -> 403 {"error":"Only admins can change AWS settings"}
+AWS SETTINGS CREW: OK | crew cannot change: OK
+API POST /crewtak/aws-settings/doors -> 400 {"error":"There's already a door called tsa"}
+AWS DOORS ADD + RENAME: smoke_cargo_ramp OK | duplicate rejected: OK
+API POST /crewtak/aws -> 400 {"error":"Row 2: Pick a door"}
+AWS BATCH ADD: OK | bad row refuses all: OK
+AWS DOORS ORDER: OK
+API POST /crewtak/aws -> 400 {"error":"Pick a door"}
+AWS DOORS REMOVE: OK | removed door refused for new events: OK | booked event kept: OK
+API POST /crewtak/contacts -> 400 {"error":"Enter a name"}
+API POST /crewtak/contacts -> 400 {"error":"Add a phone number or an email"}
+API POST /crewtak/contacts -> 400 {"error":"That email address doesn't look right"}
+API POST /crewtak/contacts -> 400 {"error":"That phone number is too short"}
+CONTACTS CREATE: OK | no name: OK | no phone/email: OK | bad email: OK | short phone: OK
+CONTACTS EDIT: OK
+API POST /crewtak/contacts -> 400 {"error":"Phone 2: Enter the number for Office"}
+CONTACTS SEVERAL PHONES API: OK | description without number: OK
+API DELETE /crewtak/contacts/3 -> 404 {"error":"That contact is already gone"}
+CONTACTS LIST: Airport Ops,Pam Sanders OK | delete: OK | delete again 404: OK
+API POST /crewtak/shopping -> 400 {"error":"Enter what's needed"}
+API POST /crewtak/shopping -> 400 {"error":"Notes can be at most 300 characters"}
+SHOPPING CREATE: OK | who added: OK | date added: OK | no item: OK | long notes: OK
+SHOPPING CREW ADDS: OK
+SHOPPING EDIT: OK | keeps who/when added: OK
+API DELETE /crewtak/shopping/3 -> 404 {"error":"That item is already gone"}
+SHOPPING LIST: 1 or 40 watt lightbulb,Rain-X - Gallon,USB-C charger OK | delete: OK | delete again 404: OK
+DOCUMENTS UPLOAD: OK | title from file name: OK
+DOCUMENTS BAD FILES: OK
+DOCUMENTS REPLACE: OK
+DOCUMENTS RENAME: OK
+DOCUMENTS LIST: SOG A3,SOG A22 Holdovers OK | delete: OK
+DOCUMENTS OPEN: OK | old version: OK | download: OK | tampered link 403: OK
+DOCUMENTS CREW VIEW ONLY: OK
+RESOURCE BLOCKS LIST: contacts,policies,union,crash-charts OK | crash charts types: OK
+CRASH CHARTS UPLOAD: OK | word refused: OK
+RESOURCE BLOCKS CREW: OK
+RESOURCE BLOCKS ADD + VIEW ACCESS: OK
+RESOURCE BLOCKS HIDE: OK
+RESOURCE BLOCKS CONTACTS ACCESS: OK
+RESOURCE BLOCKS ORDER + DELETE: OK
+PASSWORDS ADD + LIST: OK | no passwords in list: OK
+PASSWORDS REVEAL + LOG: OK
+RESOURCE BLOCK TYPES: OK
+METAR API: {"res":{"station":"KATW","raw":"KATW 041945Z 16005KT 1 1/4SM -DZ BR OVC002 10/10 A2972","tempC":10,"text":"","time":"2026-12-04T19:45:00Z","source":"aviationweather.gov"}} OK
+API PUT /crewtak/shift-info -> 400 {"error":"Unknown tour or slot"}
+SHIFT INFO bad slot rejected: {"error":"Unknown tour or slot"}
+CLEAR OVERDUE before: Early AM Perimeter | Old one-off chore | Crash Phone Test with ATCT
+shot 18-home-clear-button: http://localhost:2021/home
+CLEAR OVERDUE after: none OK | perimeter next due: 2026-12-05T12:30:00Z | one-off still active: false
+CLEAR OVERDUE perimeter history: status=2 by=1
+shot 08-settings: http://localhost:2021/settings
+shot 08b-crew-settings-redirect: http://localhost:2021/settings/subaccounts
+CREW SETTINGS REDIRECT: OK
+shot 08c-profile: http://localhost:2021/settings/profile
+shot 08d-crew-users: http://localhost:2021/settings/subaccounts
+CREW USERS RANK / QUALS / HIRE DATE: OK
+shot 08e-crew-users-add: http://localhost:2021/settings/subaccounts
+shot 09-activities: http://localhost:2021/home
+shot 10-hidden-route-points: http://localhost:2021/home
+shot 11-hidden-route-things: http://localhost:2021/home
+shot 11b-training: http://localhost:2021/training
+shot 11c-schedule: http://localhost:2021/schedule
+SCHEDULE SENIORITY LIST: OK
+SCHEDULE FORCE LIST: OK
+SCHEDULE FORCE LIST TEST DATA: OK
+shot 11c2-schedule-test-data: http://localhost:2021/schedule
+SCHEDULE OT LOG: OK
+SCHEDULE LOG OT HOLDOVER PREVIEW: OK
+shot 11c3-schedule-log-ot: http://localhost:2021/schedule
+shot 11d-live-map: http://localhost:2021/map
+shot 11e-extinguishers: http://localhost:2021/extinguishers
+shot 11f-pass-on: http://localhost:2021/pass-on
+shot 11g-resources: http://localhost:2021/resources
+RESOURCES CONTACTS LINK: OK
+RESOURCES -> CONTACTS: OK
+shot 11h-contacts: http://localhost:2021/resources/contacts
+CONTACTS PAGE LIST: OK
+CONTACTS FORM NEEDS PHONE/EMAIL: OK
+CONTACTS ADDED THROUGH FORM: OK
+CONTACTS SEARCH: OK
+CONTACTS EDIT THROUGH PAGE: OK
+CONTACTS SEVERAL PHONES: OK
+CONTACTS SEARCH DESCRIPTION: OK
+shot 11j-contacts-after-add: http://localhost:2021/resources/contacts
+CONTACTS DELETED THROUGH PAGE: OK
+RESOURCES DOCUMENT BLOCKS: OK
+RESOURCES -> POLICIES: OK
+shot 11k-policies: http://localhost:2021/resources/policies
+POLICIES PAGE LIST: OK
+POLICIES OPEN LINK: OK
+POLICIES HISTORY: OK
+POLICIES UPLOAD THROUGH PAGE: OK
+POLICIES SEARCH: OK
+POLICIES DELETED THROUGH PAGE: OK
+shot 11m-union-docs: http://localhost:2021/resources/union
+UNION DOCS PAGE: OK
+RESOURCES CRASH CHARTS BLOCK: OK
+RESOURCES GEAR -> SETTINGS: OK
+shot 11m2-resource-settings: http://localhost:2021/resources/settings
+MODULE SETTINGS LIST: OK
+MODULE SETTINGS FORM: OK
+MODULE SETTINGS ADD BLOCK: OK
+MODULE SETTINGS REORDER: OK
+MODULE SETTINGS HIDE: OK
+shot 11m4-resource-settings-after: http://localhost:2021/resources/settings
+RESOURCES HUB AFTER SETTINGS: OK
+shot 11m5-resources-after-settings: http://localhost:2021/resources
+MODULE SETTINGS DELETE BLOCK: OK
+shot 11m6-crash-charts: http://localhost:2021/resources/crash-charts
+CRASH CHARTS PAGE: OK
+shot 11m7-passwords: http://localhost:2021/resources/passwords-pins
+PASSWORDS PAGE LIST: OK | no username greyed: OK
+PASSWORDS EYE SHOWS ONE: OK
+PASSWORDS EYE HIDES: OK
+PASSWORDS AUTO-HIDE 30 S: OK
+PASSWORDS ADDED THROUGH FORM: OK
+PASSWORDS VIEWING LOG: OK
+shot 11m10-passwords-log: http://localhost:2021/resources/passwords-pins
+PASSWORDS DELETED THROUGH PAGE: OK
+shot 11n-shopping: http://localhost:2021/shopping
+SHOPPING PAGE LIST: OK
+SHOPPING PAGE NOTES: OK
+SHOPPING FORM NEEDS ITEM: OK
+SHOPPING ADDED THROUGH FORM: OK
+SHOPPING EDIT THROUGH PAGE: OK
+shot 11p-shopping-after-add: http://localhost:2021/shopping
+SHOPPING DELETED THROUGH PAGE: OK
+IAFF UNION HIDDEN FOR NON-MEMBER: OK
+CREW USERS UNION BOX: OK
+Schedule in side nav: OK
+Live Map in side nav: OK
+Fire Extinguishers in side nav: OK
+Pass-On Log in side nav: OK
+Resources in side nav: OK
+Shopping List in side nav: OK
+shot 12-nav: http://localhost:2021/tasks
+shot 19-aws: http://localhost:2021/aws
+AWS in side nav: OK
+AWS GEAR (admin): OK
+AWS FORM ORDER: Date,Start,End,Door OK
+AWS ADD A ROW: OK | row removed: OK
+AWS form duration: 45m OK
+AWS WINDOW WARNING: OK | text: Outside the AWS window This event is outside the AWS earliest start / latest end. Check it’s right before adding it. Basement · Fri 4 Dec 1426 – 1511 ends at 15
+AWS added through form: OK
+shot 19c-aws-list: http://localhost:2021/aws
+AWS delete button found: 1
+AWS confirm button shown: 1
+AWS deleted through page: OK
+AWS page shows done/later: done=1 later=OK
+AWS GEAR -> SETTINGS: OK | door rows: 10 | window boxes: OK
+shot 13-display-tv: http://localhost:2021/display
+DISPLAY CLOCK: FRI, DECEMBER 4 13:56|19:56Z OK
+DISPLAY WEATHER: TODAY 50° / 41° Chance Light Rain · 50% TOMORROW 46° / 41° Slight Chance Drizzle then Cloudy
+DISPLAY METAR: KATW METAR KATW 041945Z 16005KT 1 1/4SM -DZ BR OVC002 10/10 A2972 Now 50°F 12 min ago
+DISPLAY WATCH: WATCH · DAY 1 8p – 1130p Smoke Force A 1130p – 3a — 3a – 7a — WATCH · DAY 2 8p – 1130p — 1130p – 3a Smoke Force A 3a – 7a — OK
+DISPLAY LOGO REMOVED: OK
+DISPLAY TASK COLUMNS HIDDEN: OK
+DISPLAY DINNER: DINNER CHEF WHAT'S THE DISH? DAY 1 Smoke Force A Tacos, rice and beans DAY 2 — Tap to add what's for dinner OK
+DISPLAY AWS: AWS DAY 1 — DAY 2 Delta 1223–1323 1h BC East 1343–1443 NOW American 1553–1653 1h BC East 1553–1638 45m {"running":"active","upcoming":"upcoming","done":"done"} OK | later tour hidden: OK | not editable: OK
+DISPLAY AWS done struck through: line-through OK
+DISPLAY NO PENCIL: OK
+DISPLAY WEATHER NOT TRUNCATED: OK
+DISPLAY EDIT PHONE: FF2 Smoke Force A | picked: Smoke Force A OK
+DISPLAY EDIT SAVED (after reload): FF2 Smoke Force A | 5184 Fire/EMS Smoke Force A OK
+shot 13d-display-after-edit: http://localhost:2021/display
+DISPLAY EDIT DINNER (after reload): Smoke Force A | Burgers and fries OK
+shot 13f-display-final: http://localhost:2021/display
+shot 14-display-tablet: http://localhost:2021/display
+shot 15-mobile-tasks: http://localhost:2021/tasks
+shot 16-mobile-create: http://localhost:2021/tasks/create
+shot 17-mobile-shift-info: http://localhost:2021/shift
+shot 17b-mobile-aws: http://localhost:2021/aws
+shot 17c-mobile-contacts: http://localhost:2021/resources/contacts
+shot 17d-mobile-policies: http://localhost:2021/resources/policies
+shot 17e-mobile-shopping: http://localhost:2021/shopping
+console errors: 1
+   pageerror: Transition was skipped. New ViewTransition started
