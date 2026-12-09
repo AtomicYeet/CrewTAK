@@ -23,9 +23,11 @@ import (
 	_ "time/tzdata" // station time zone even if the image has no zoneinfo
 	"unicode/utf8"
 
+	"donetick.com/core/config"
 	auth "donetick.com/core/internal/auth"
 	cModel "donetick.com/core/internal/circle/model"
 	"donetick.com/core/internal/crewtak/schedule/forcelist"
+	"donetick.com/core/internal/email"
 	uModel "donetick.com/core/internal/user/model"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -54,11 +56,17 @@ type OTEntry struct {
 func (OTEntry) TableName() string { return "crewtak_ot_entries" }
 
 type Handler struct {
-	db *gorm.DB
+	db   *gorm.DB
+	mail *mailer
 }
 
-func NewHandler(db *gorm.DB) *Handler {
-	return &Handler{db: db}
+// NewHandler takes the server's email sender for the optional "you're now #1"
+// email. It counts as ready when the config has an email host (SMTP) or key
+// (SMTP2Go) and a from address.
+func NewHandler(db *gorm.DB, sender email.Sender, cfg *config.Config) *Handler {
+	ec := cfg.EmailConfig
+	ready := ec.Email != "" && (ec.Host != "" || (ec.Provider == "smtp2go" && ec.Key != ""))
+	return &Handler{db: db, mail: &mailer{send: sender, ready: ready, appHost: ec.AppHost}}
 }
 
 func stationNow() time.Time {
@@ -273,11 +281,12 @@ func (h *Handler) forceList(c *gin.Context) {
 	db := h.db.WithContext(c)
 	now := stationNow()
 	year := queryYear(c, now)
-	// Bring in anyone from the 2026 force sheet who now has a matching login.
-	importWaiting, err := ImportSheet2026(c, h.db)
+	// Bring in anyone from the 2026 calendar who now has a matching login.
+	importWaiting, _, err := ImportCalendar2026(c, h.db)
 	if err != nil {
 		importWaiting = nil
 	}
+	h.checkTopQuietly(user.CircleID)
 	people, err := loadPeople(db, user.CircleID)
 	if err != nil {
 		c.JSON(500, gin.H{"error": "Error loading the crew"})
@@ -309,7 +318,7 @@ func (h *Handler) forceList(c *gin.Context) {
 		"rows":        rows,
 		"nextForced":  forcelist.NextForced(rows, day),
 		"testEntries": testCount,
-		// Force sheet people with no matching login yet (empty when all loaded).
+		// Calendar people with no matching login yet (empty when all loaded).
 		"importWaiting": importWaiting,
 		"canManage":     canManage(db, user),
 	}})
@@ -369,6 +378,7 @@ func (h *Handler) createOT(c *gin.Context) {
 		c.JSON(500, gin.H{"error": "Error saving the entry"})
 		return
 	}
+	h.checkTopQuietly(user.CircleID)
 	c.JSON(200, gin.H{"res": entry})
 }
 
@@ -391,6 +401,7 @@ func (h *Handler) deleteOT(c *gin.Context) {
 		c.JSON(404, gin.H{"error": "That entry is already gone"})
 		return
 	}
+	h.checkTopQuietly(user.CircleID)
 	c.JSON(200, gin.H{"res": id})
 }
 
@@ -436,5 +447,8 @@ func Routes(r *gin.Engine, h *Handler, multiAuthMiddleware *auth.MultiAuthMiddle
 		g.DELETE("/ot/:id", h.deleteOT)
 		g.POST("/test-data", h.loadTestData)
 		g.DELETE("/test-data", h.clearTestData)
+		g.GET("/top-log", h.topLog)
+		g.GET("/settings", h.getSettings)
+		g.PUT("/settings", h.putSettings)
 	}
 }

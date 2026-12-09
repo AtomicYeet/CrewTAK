@@ -87,6 +87,8 @@ func Migration(db *gorm.DB) error {
 		crewresources.Secret{},          // CrewTAK
 		crewresources.SecretView{},      // CrewTAK
 		crewschedule.OTEntry{},          // CrewTAK
+		crewschedule.ForceTopLog{},      // CrewTAK
+		crewschedule.ScheduleSettings{}, // CrewTAK
 		crewshopping.ShoppingItem{},     // CrewTAK
 	); err != nil {
 		return err

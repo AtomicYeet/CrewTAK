@@ -23,6 +23,8 @@ type EmailSender struct {
 type Sender interface {
 	SendResetPasswordEmail(c context.Context, to, code string) error
 	SendVerificationEmail(to, code string) error
+	// SendNotice sends a short plain-text email (CrewTAK notices).
+	SendNotice(to, subject, body string) error
 }
 
 // NewSender picks the email implementation based on email.provider.
@@ -54,6 +56,16 @@ func NewEmailSender(conf *config.Config) *EmailSender {
 		appHost:   conf.EmailConfig.AppHost,
 		logRawURL: conf.EmailConfig.LogRawURL,
 	}
+}
+
+// SendNotice sends a plain-text email over SMTP.
+func (es *EmailSender) SendNotice(to, subject, body string) error {
+	msg := gomail.NewMessage()
+	msg.SetHeader("From", es.fromMail)
+	msg.SetHeader("To", to)
+	msg.SetHeader("Subject", subject)
+	msg.SetBody("text/plain", body)
+	return es.client.DialAndSend(msg)
 }
 
 func (es *EmailSender) SendVerificationEmail(to, code string) error {

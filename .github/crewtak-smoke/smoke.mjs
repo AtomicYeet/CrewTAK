@@ -229,6 +229,20 @@ log('login ok:', Boolean(token))
     log('FORCE LIST TEST DATA CLEAR:', cleared?.removed === loaded?.added && after?.testEntries === 0 && aRow?.minutes === 1440 ? 'OK' : `FAIL (${JSON.stringify(cleared)} ${after?.testEntries} ${aRow?.minutes})`)
     const log1 = (await api(`/crewtak/schedule/ot?year=${year}`, {}, shiftToken))?.res || []
     log('OT LOG LIST:', log1.length === 3 && log1[0].workDate >= log1[2].workDate ? 'OK' : `FAIL (${log1.length})`)
+
+    // Force list #1 log + optional email (added 9 Dec 2026): the newest row is
+    // whoever is #1 now; test data never adds rows; email is off by default
+    // and only admins/managers can switch it.
+    const top = await api(`/crewtak/schedule/top-log?year=${year}`, {}, shiftToken)
+    const topRows = top?.res || []
+    log('FORCE TOP LOG:', topRows.length > 0 && topRows[0].name === after?.rows?.[0]?.name ? 'OK' : `FAIL (${JSON.stringify(topRows[0])} vs ${after?.rows?.[0]?.name})`,
+      '| member sees no email status:', topRows.every(r => !r.emailStatus) && top?.canManage === false ? 'OK' : `FAIL (${JSON.stringify(topRows[0])})`)
+    const s0 = (await api('/crewtak/schedule/settings', {}, token))?.res
+    const memberSet = await rawStatus('/crewtak/schedule/settings', { method: 'PUT', body: JSON.stringify({ emailTop: true }) }, shiftToken)
+    const s1 = (await api('/crewtak/schedule/settings', { method: 'PUT', body: JSON.stringify({ emailTop: true }) }, token))?.res
+    const s2 = (await api('/crewtak/schedule/settings', { method: 'PUT', body: JSON.stringify({ emailTop: false }) }, token))?.res
+    log('FORCE TOP EMAIL SETTING:', s0?.emailTop === false && s0?.canEdit === true && s1?.emailTop === true && s2?.emailTop === false ? 'OK' : `FAIL (${JSON.stringify([s0, s1, s2])})`,
+      '| member cannot change:', memberSet === 403 ? 'OK' : `FAIL (${memberSet})`)
   }
 
   // Crew codes / join requests and impersonation are gone (15 Nov 2026).
@@ -928,6 +942,15 @@ await shot('11c-schedule', '/schedule')
     const asText = await page.getByTestId('ot-holdover-as').innerText().catch(() => '')
     log('SCHEDULE LOG OT HOLDOVER PREVIEW:', /Hold\b/.test(asText) && !/OT Forced/.test(asText.split('(')[0]) ? 'OK' : `FAIL (${JSON.stringify(asText)})`)
     await shot('11c3-schedule-log-ot', null, { wait: 300 })
+    await page.getByRole('button', { name: /^cancel$/i }).click().catch(() => {})
+    await page.getByTestId('top-log-toggle').click()
+    await page.waitForTimeout(800)
+    const topRows = await page.getByTestId('top-row').count()
+    const topFirst = await page.getByTestId('top-row').first().innerText().catch(() => '')
+    const emailSwitch = await page.getByTestId('top-email').innerText().catch(() => '')
+    log('SCHEDULE #1 LOG:', topRows >= 1 && /#1 Smoke Shift/.test(topFirst) ? 'OK' : `FAIL (${topRows} rows, first: ${JSON.stringify(topFirst)})`,
+      '| email switch (off):', /Email the new #1/.test(emailSwitch) && /Off: nobody is emailed/.test(emailSwitch) ? 'OK' : `FAIL (${JSON.stringify(emailSwitch)})`)
+    await shot('11c4-schedule-top-log', null, { fullPage: true, wait: 300 })
   } catch (e) {
     log('SCHEDULE FORCE LIST UI flow failed:', e.message)
   }

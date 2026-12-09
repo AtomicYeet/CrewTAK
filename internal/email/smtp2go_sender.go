@@ -47,14 +47,27 @@ func NewSMTP2GoSender(conf *config.Config) *SMTP2GoSender {
 	}
 }
 
+// SendNotice sends a plain-text email through the SMTP2Go API.
+func (s *SMTP2GoSender) SendNotice(to, subject, body string) error {
+	return s.post(map[string]interface{}{
+		"sender":    s.fromMail,
+		"to":        []string{to},
+		"subject":   subject,
+		"text_body": body,
+	})
+}
+
 func (s *SMTP2GoSender) sendTemplate(to, subject, templateID string, templateData interface{}) error {
-	requestBody := smtp2goTemplateRequest{
+	return s.post(smtp2goTemplateRequest{
 		Sender:       s.fromMail,
 		To:           []string{to},
 		Subject:      subject,
 		TemplateID:   templateID,
 		TemplateData: templateData,
-	}
+	})
+}
+
+func (s *SMTP2GoSender) post(requestBody interface{}) error {
 	jsonBytes, err := json.Marshal(requestBody)
 	if err != nil {
 		return fmt.Errorf("failed to marshal request: %w", err)
