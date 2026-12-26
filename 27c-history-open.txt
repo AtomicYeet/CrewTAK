@@ -1,0 +1,50 @@
+URL: http://localhost:2021/history
+
+Shift History
+All shifts
+
+1 shift · 1 match
+
+C Shift
+
+Sat 7 Nov – Mon 9 Nov 2026
+
+Crew Test
+
+CREW OFFICER
+
+Crew Officer
+
+Crew Test
+
+PHONES
+
+Captain's
+
+Crew TestSat 1228–Mon 0700
+
+WATCH / SLEEP
+
+Day 1 · 3a – 7a
+
+Crew Test
+
+Day 2 · 8p – 1130p
+
+Crew Test
+
+RIGS
+
+5181 Crash Truck
+
+Crew Test
+
+DINNER
+
+Day 1
+
+Chili
+
+Crew Test
+
+From before Shift History was added: AWS events weren’t kept, and phones show only the last person to hold each one.

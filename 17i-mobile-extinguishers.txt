@@ -1,0 +1,117 @@
+URL: http://localhost:2021/extinguishers
+
+Fire Extinguishers
+Fire Extinguishers
+WIP
+
+December 2026
+
+A Shift
+
+1 of 10 done
+
+T-Hangars
+
+Crew Test · Dec 26, 12:30 · by hand
+Issue
+Undo
+
+FBO (Appleton Flight Center)
+
+Issue
+Done
+
+Hangar 394 (Allegiant)
+
+Issue
+Done
+
+Hangar 400
+
+Issue
+Done
+
+Public Safety Building
+
+Issue
+Done
+
+Hangar 251 (Max Air)
+
+Issue
+Done
+
+Hangar 201
+
+Issue
+Done
+
+Storage 6400
+
+Issue
+Done
+
+Hangar 740 (Air Wisconsin)
+
+Issue
+Done
+
+Hangar 760 (Air Wisconsin)
+
+Issue
+Done
+B Shift
+
+1 of 3 done
+
+Fuel Farms / Fuel Trucks
+
+Issue
+Done
+
+SRE (Building 825)
+
+Issue
+Done
+
+Vehicles
+
+Crew Test · Dec 26, 12:30 · by hand
+
+Issue found: Truck 31: pin missing
+
+Edit issue
+Undo
+C Shift
+
+0 of 5 done
+
+Exterior of Terminal
+
+Issue
+Done
+
+Terminal First Floor
+
+Issue
+Done
+
+Terminal Second Floor
+
+Issue
+Done
+
+Terminal Basement
+
+Issue
+Done
+
+Rental Car Building
+
+Issue
+Done
+Crossing an area off here doesn't submit its Aerosimple form.
+Overview
+Tasks
+Search
+More
