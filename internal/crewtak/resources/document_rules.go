@@ -221,27 +221,38 @@ func leadingDigits(s string) (string, string) {
 // browser tab (which can't send the login token). Only someone who could load
 // the list gets a link.
 
-func docSignature(secret []byte, versionID int, exp int64) string {
+func linkSignature(secret []byte, scope string, id int, exp int64) string {
 	mac := hmac.New(sha256.New, secret)
-	fmt.Fprintf(mac, "crewtak-doc:%d:%d", versionID, exp)
+	fmt.Fprintf(mac, "%s:%d:%d", scope, id, exp)
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// docFileLink is relative to /api/v1.
-func docFileLink(secret []byte, versionID int, now time.Time, download bool) string {
+// SignedFileLink is a link to path/<id> (relative to /api/v1) that stays good
+// for docLinkTTL. scope keeps one kind of file's links from opening another's.
+func SignedFileLink(secret []byte, scope, path string, id int, now time.Time, download bool) string {
 	exp := now.Add(docLinkTTL).Unix()
-	link := fmt.Sprintf("/crewtak/document-files/%d?exp=%d&sig=%s", versionID, exp, docSignature(secret, versionID, exp))
+	link := fmt.Sprintf("%s/%d?exp=%d&sig=%s", path, id, exp, linkSignature(secret, scope, id, exp))
 	if download {
 		link += "&dl=1"
 	}
 	return link
 }
 
-func validDocLink(secret []byte, versionID int, expStr, sig string, now time.Time) bool {
+// ValidFileLink checks a SignedFileLink's exp and sig.
+func ValidFileLink(secret []byte, scope string, id int, expStr, sig string, now time.Time) bool {
 	exp, err := strconv.ParseInt(expStr, 10, 64)
 	if err != nil || sig == "" || now.Unix() > exp {
 		return false
 	}
-	want := docSignature(secret, versionID, exp)
-	return hmac.Equal([]byte(want), []byte(sig))
+	return hmac.Equal([]byte(linkSignature(secret, scope, id, exp)), []byte(sig))
+}
+
+const docLinkScope = "crewtak-doc"
+
+func docFileLink(secret []byte, versionID int, now time.Time, download bool) string {
+	return SignedFileLink(secret, docLinkScope, "/crewtak/document-files", versionID, now, download)
+}
+
+func validDocLink(secret []byte, versionID int, expStr, sig string, now time.Time) bool {
+	return ValidFileLink(secret, docLinkScope, versionID, expStr, sig, now)
 }

@@ -185,6 +185,9 @@ func swapCrew(tx *gorm.DB, circleID int, tour, takerSlot, marker string, now tim
 }
 
 func upsertSlot(tx *gorm.DB, circleID int, tour, slot string, userID *int, now time.Time) error {
+	if err := logPhone(tx, circleID, tour, slot, userID, now); err != nil {
+		return err
+	}
 	return tx.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "circle_id"}, {Name: "tour"}, {Name: "slot"}},
 		DoUpdates: clause.AssignmentColumns([]string{"user_id", "updated_by", "updated_at"}),

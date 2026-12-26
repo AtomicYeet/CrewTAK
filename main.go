@@ -21,6 +21,9 @@ import (
 	chRepo "donetick.com/core/internal/chore/repo"
 	"donetick.com/core/internal/circle"
 	cRepo "donetick.com/core/internal/circle/repo"
+	crewapikeys "donetick.com/core/internal/crewtak/apikeys"
+	crewgarbage "donetick.com/core/internal/crewtak/garbage"
+	crewhistory "donetick.com/core/internal/crewtak/history"
 	crewresources "donetick.com/core/internal/crewtak/resources"
 	crewroads "donetick.com/core/internal/crewtak/roads"
 	crewschedule "donetick.com/core/internal/crewtak/schedule"
@@ -183,6 +186,12 @@ func main() {
 			return crewresources.NewDocumentsHandler(db, store, cfg)
 		}),
 		fx.Provide(crewroads.NewHandler),
+		// Regulated Garbage keeps its files there too.
+		fx.Provide(func(db *gorm.DB, store storage.Storage, cfg *config.Config) *crewgarbage.Handler {
+			return crewgarbage.NewHandler(db, store, cfg)
+		}),
+		fx.Provide(crewhistory.NewHandler),
+		fx.Provide(crewapikeys.NewHandler),
 		fx.Provide(crewschedule.NewHandler),
 		fx.Provide(crewshopping.NewHandler),
 		fx.Provide(crewweather.NewHandler),
@@ -263,8 +272,12 @@ func main() {
 			crewroads.Routes,
 			crewschedule.Routes,
 			crewshopping.Routes,
+			crewgarbage.Routes,
+			crewhistory.Routes,
+			crewapikeys.Routes,
 			shiftinfo.StartPhoneSwaps,
 			crewschedule.StartTopChecks,
+			crewhistory.StartRecording,
 			crewweather.Routes,
 			reward.Routes,
 			project.Routes,

@@ -218,8 +218,14 @@ func (h *Handler) set(c *gin.Context) {
 				}).Error; err != nil {
 					return err
 				}
+				if err := logPhone(tx, user.CircleID, req.Tour, o.Slot, nil, now); err != nil {
+					return err
+				}
 				cleared = append(cleared, o.Slot)
 			}
+		}
+		if err := logPhone(tx, user.CircleID, req.Tour, req.Slot, req.UserID, now); err != nil {
+			return err
 		}
 		return tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "circle_id"}, {Name: "tour"}, {Name: "slot"}},

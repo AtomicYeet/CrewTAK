@@ -13,7 +13,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"mime"
 	"net/http"
 	"sort"
 	"strconv"
@@ -24,7 +23,6 @@ import (
 	auth "donetick.com/core/internal/auth"
 	uModel "donetick.com/core/internal/user/model"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -239,6 +237,10 @@ func (h *DocumentsHandler) findDocument(c *gin.Context, db *gorm.DB, circleID in
 	return &doc, true
 }
 
+func documentsDir(circleID int) string {
+	return "crewtak/documents/" + strconv.Itoa(circleID)
+}
+
 // --- uploads -------------------------------------------------------------------
 
 // allowSlowTransfer gives big uploads/downloads on station Wi-Fi more time
@@ -255,61 +257,9 @@ func isTooLarge(err error) bool {
 	return errors.As(err, &mbe) || strings.Contains(err.Error(), "request body too large")
 }
 
-type storedFile struct {
-	key  string
-	name string
-	kind docKind
-	size int64
-}
-
-// saveUpload checks the "file" form field and writes it to storage.
-// It writes the error response itself when it returns false.
-func (h *DocumentsHandler) saveUpload(c *gin.Context, circleID int, block *ResourceBlock) (*storedFile, bool) {
-	fh, err := c.FormFile("file")
-	if err != nil {
-		if isTooLarge(err) {
-			c.JSON(413, gin.H{"error": errDocTooBig.Error()})
-		} else {
-			c.JSON(400, gin.H{"error": "Choose a file to upload"})
-		}
-		return nil, false
-	}
-	name := cleanFileName(fh.Filename)
-	if err := fileTypeAllowed(name, parseFileTypes(block.FileTypes)); err != nil {
-		c.JSON(400, gin.H{"error": err.Error()})
-		return nil, false
-	}
-	f, err := fh.Open()
-	if err != nil {
-		c.JSON(400, gin.H{"error": "Could not read that file"})
-		return nil, false
-	}
-	defer f.Close()
-	head := make([]byte, 1024)
-	n, _ := io.ReadFull(f, head)
-	kind, err := checkDocumentFile(name, fh.Size, head[:n])
-	if err != nil {
-		status := 400
-		if errors.Is(err, errDocTooBig) {
-			status = 413
-		}
-		c.JSON(status, gin.H{"error": err.Error()})
-		return nil, false
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		c.JSON(500, gin.H{"error": "Could not read that file"})
-		return nil, false
-	}
-	key := "crewtak/documents/" + strconv.Itoa(circleID) + "/" + uuid.NewString() + fileExt(name)
-	if err := h.store.Save(c.Request.Context(), key, f); err != nil {
-		_ = h.store.Delete(context.Background(), []string{key})
-		c.JSON(500, gin.H{"error": "Could not save the file"})
-		return nil, false
-	}
-	return &storedFile{key: key, name: name, kind: kind, size: fh.Size}, true
-}
-
-func limitUpload(c *gin.Context) {
+// LimitUpload gives an upload time and caps its size. Call it before reading
+// the form.
+func LimitUpload(c *gin.Context) {
 	allowSlowTransfer(c)
 	// Room for the other form fields on top of the file itself.
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, MaxDocumentBytes+(1<<20))
@@ -347,7 +297,7 @@ func (h *DocumentsHandler) createDocument(c *gin.Context) {
 	if !ok {
 		return
 	}
-	limitUpload(c)
+	LimitUpload(c)
 	// Parse the form (and so the file) before reading the text fields, so an
 	// oversized body is reported as too large rather than a missing field.
 	if _, err := c.FormFile("file"); err != nil && isTooLarge(err) {
@@ -368,7 +318,7 @@ func (h *DocumentsHandler) createDocument(c *gin.Context) {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
-	file, ok := h.saveUpload(c, user.CircleID, block)
+	file, ok := SaveUpload(c, h.store, documentsDir(user.CircleID), parseFileTypes(block.FileTypes))
 	if !ok {
 		return
 	}
@@ -383,12 +333,12 @@ func (h *DocumentsHandler) createDocument(c *gin.Context) {
 		}
 		return tx.Create(&DocumentVersion{
 			DocumentID: doc.ID, CircleID: user.CircleID, Version: 1,
-			FileName: file.name, ContentType: file.kind.ContentType, Size: file.size,
-			StorageKey: file.key, UploadedBy: user.ID, UploadedAt: now,
+			FileName: file.Name, ContentType: file.ContentType, Size: file.Size,
+			StorageKey: file.Key, UploadedBy: user.ID, UploadedAt: now,
 		}).Error
 	})
 	if err != nil {
-		_ = h.store.Delete(context.Background(), []string{file.key})
+		_ = h.store.Delete(context.Background(), []string{file.Key})
 		c.JSON(500, gin.H{"error": "Error saving document"})
 		return
 	}
@@ -439,8 +389,8 @@ func (h *DocumentsHandler) replaceFile(c *gin.Context) {
 	if !ok {
 		return
 	}
-	limitUpload(c)
-	file, ok := h.saveUpload(c, user.CircleID, block)
+	LimitUpload(c)
+	file, ok := SaveUpload(c, h.store, documentsDir(user.CircleID), parseFileTypes(block.FileTypes))
 	if !ok {
 		return
 	}
@@ -453,15 +403,15 @@ func (h *DocumentsHandler) replaceFile(c *gin.Context) {
 		}
 		if err := tx.Create(&DocumentVersion{
 			DocumentID: doc.ID, CircleID: user.CircleID, Version: latest + 1,
-			FileName: file.name, ContentType: file.kind.ContentType, Size: file.size,
-			StorageKey: file.key, UploadedBy: user.ID, UploadedAt: now,
+			FileName: file.Name, ContentType: file.ContentType, Size: file.Size,
+			StorageKey: file.Key, UploadedBy: user.ID, UploadedAt: now,
 		}).Error; err != nil {
 			return err
 		}
 		return tx.Model(doc).Updates(map[string]interface{}{"updated_by": user.ID, "updated_at": now}).Error
 	})
 	if err != nil {
-		_ = h.store.Delete(context.Background(), []string{file.key})
+		_ = h.store.Delete(context.Background(), []string{file.Key})
 		c.JSON(500, gin.H{"error": "Error saving the new file"})
 		return
 	}
@@ -561,38 +511,7 @@ func (h *DocumentsHandler) serveFile(c *gin.Context) {
 		c.JSON(404, gin.H{"error": "That file is gone"})
 		return
 	}
-	rc, err := h.store.Get(c.Request.Context(), version.StorageKey)
-	if err != nil {
-		c.JSON(404, gin.H{"error": "That file is missing from storage"})
-		return
-	}
-	defer rc.Close()
-	allowSlowTransfer(c)
-
-	kind := kindForFile(version.FileName)
-	disposition := "attachment"
-	if kind.Inline && c.Query("dl") == "" {
-		disposition = "inline"
-	}
-	if cd := mime.FormatMediaType(disposition, map[string]string{"filename": version.FileName}); cd != "" {
-		c.Header("Content-Disposition", cd)
-	} else {
-		c.Header("Content-Disposition", disposition)
-	}
-	c.Header("Content-Type", kind.ContentType)
-	c.Header("X-Content-Type-Options", "nosniff")
-	c.Header("Cache-Control", "private, max-age=3600")
-
-	// Local files can seek, which also gives range requests (big PDFs).
-	if rs, ok := rc.(io.ReadSeeker); ok {
-		http.ServeContent(c.Writer, c.Request, version.FileName, version.UploadedAt, rs)
-		return
-	}
-	if version.Size > 0 {
-		c.Header("Content-Length", strconv.FormatInt(version.Size, 10))
-	}
-	c.Status(200)
-	_, _ = io.Copy(c.Writer, rc)
+	ServeStored(c, h.store, version.StorageKey, version.FileName, version.UploadedAt, version.Size)
 }
 
 func DocumentRoutes(r *gin.Engine, h *DocumentsHandler, multiAuthMiddleware *auth.MultiAuthMiddleware) {

@@ -14,6 +14,9 @@ import (
 	calModel "donetick.com/core/internal/calendar/model"
 	chModel "donetick.com/core/internal/chore/model"
 	cModel "donetick.com/core/internal/circle/model"
+	crewapikeys "donetick.com/core/internal/crewtak/apikeys"
+	crewgarbage "donetick.com/core/internal/crewtak/garbage"
+	crewhistory "donetick.com/core/internal/crewtak/history"
 	crewresources "donetick.com/core/internal/crewtak/resources"
 	crewschedule "donetick.com/core/internal/crewtak/schedule"
 	shiftinfo "donetick.com/core/internal/crewtak/shiftinfo"
@@ -90,6 +93,13 @@ func Migration(db *gorm.DB) error {
 		crewschedule.ForceTopLog{},      // CrewTAK
 		crewschedule.ScheduleSettings{}, // CrewTAK
 		crewshopping.ShoppingItem{},     // CrewTAK
+		shiftinfo.PhoneChange{},         // CrewTAK
+		crewgarbage.Arrival{},           // CrewTAK
+		crewgarbage.Settings{},          // CrewTAK
+		crewhistory.Record{},            // CrewTAK
+		crewhistory.Entry{},             // CrewTAK
+		crewhistory.State{},             // CrewTAK
+		crewapikeys.APIKey{},            // CrewTAK
 	); err != nil {
 		return err
 	}

@@ -10,8 +10,9 @@ package shiftinfo
 //     saved together or not at all.
 //   - Separate from tasks: nothing here touches chores or the schedule.
 //   - At shift change (07:00 at the start of a new tour) events that have
-//     already ended are deleted. Events still to come, including ones loaded
-//     for later tours, stay until they've ended and a shift change passes.
+//     already ended drop off the list, and are deleted once Shift History has
+//     recorded them. Events still to come, including ones loaded for later
+//     tours, stay until they've ended and a shift change passes.
 //
 // Times are stored in UTC and compared in Go, not SQL, so SQLite's text
 // timestamps can't trip us up.
@@ -88,21 +89,43 @@ func clearedAWS(events []AWSEvent, now time.Time) []int {
 	return ids
 }
 
-// loadAWS returns the crew's events, deleting completed ones from earlier
-// shifts first.
+// PurgeAWS deletes a crew's events that ended before the tour on duty at now
+// started. Shift History calls it once those shifts are recorded, so an event
+// is never deleted before it's in the history.
+func PurgeAWS(db *gorm.DB, circleID int, now time.Time) error {
+	var all []AWSEvent
+	if err := db.Where("circle_id = ?", circleID).Find(&all).Error; err != nil {
+		return err
+	}
+	old := clearedAWS(all, now)
+	if len(old) == 0 {
+		return nil
+	}
+	return db.Where("circle_id = ? AND id IN ?", circleID, old).Delete(&AWSEvent{}).Error
+}
+
+// AWSDoorNames maps a crew's door keys (removed doors too) to their names.
+func AWSDoorNames(db *gorm.DB, circleID int) (map[string]string, error) {
+	doors, err := loadDoors(db, circleID)
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]string{}
+	for _, d := range doors {
+		names[d.Key] = d.Label
+	}
+	return names, nil
+}
+
+// loadAWS returns the crew's events, leaving out completed ones from earlier
+// shifts (Shift History deletes those once they're recorded).
 func loadAWS(db *gorm.DB, circleID int, now time.Time) ([]AWSEvent, error) {
 	var all []AWSEvent
 	if err := db.Where("circle_id = ?", circleID).Find(&all).Error; err != nil {
 		return nil, err
 	}
-	old := clearedAWS(all, now)
-	if len(old) > 0 {
-		if err := db.Where("circle_id = ? AND id IN ?", circleID, old).Delete(&AWSEvent{}).Error; err != nil {
-			return nil, err
-		}
-	}
 	gone := map[int]bool{}
-	for _, id := range old {
+	for _, id := range clearedAWS(all, now) {
 		gone[id] = true
 	}
 	events := []AWSEvent{}

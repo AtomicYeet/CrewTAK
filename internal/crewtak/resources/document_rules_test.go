@@ -130,7 +130,7 @@ func TestDocLinks(t *testing.T) {
 		t.Fatalf("unexpected link %q", link)
 	}
 	exp := now.Add(docLinkTTL).Unix()
-	sig := docSignature(secret, 42, exp)
+	sig := linkSignature(secret, docLinkScope, 42, exp)
 	es := strconv.FormatInt(exp, 10)
 	if !validDocLink(secret, 42, es, sig, now) {
 		t.Fatal("fresh link should be valid")
