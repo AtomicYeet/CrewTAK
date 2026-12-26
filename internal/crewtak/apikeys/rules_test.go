@@ -42,3 +42,14 @@ func TestEnding(t *testing.T) {
 		t.Errorf("short key shows %q", got)
 	}
 }
+
+func TestForHost(t *testing.T) {
+	for d, want := range map[string]bool{
+		"511wi.gov": true, "WWW.511WI.gov": true, "https://511wi.gov/api/v2": true, "511wi.gov:443": true,
+		"not511wi.gov": false, "511wi.gov.example.com": false, "api.example.com": false, "": false,
+	} {
+		if got := forHost(d, "511wi.gov"); got != want {
+			t.Errorf("forHost(%q) = %v", d, got)
+		}
+	}
+}

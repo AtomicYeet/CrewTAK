@@ -62,6 +62,19 @@ func validDomain(d string) bool {
 		!strings.HasSuffix(u.Host, ":") && u.User == nil
 }
 
+// forHost says whether an entry's domain is for host: the same site, with or
+// without www., https:// or a path.
+func forHost(domain, host string) bool {
+	if !strings.Contains(domain, "://") {
+		domain = "https://" + domain
+	}
+	u, err := url.Parse(domain)
+	if err != nil {
+		return false
+	}
+	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.") == host
+}
+
 // ending is the last four characters, to tell keys apart in the list. Short
 // keys show nothing, since four characters would give too much away.
 func ending(key string) string {

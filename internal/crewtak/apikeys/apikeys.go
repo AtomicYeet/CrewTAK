@@ -1,5 +1,5 @@
 // Package apikeys is Settings → API Keys: keys for outside services that
-// CrewTAK features will use later. Admins only, reading included. Keys are
+// CrewTAK features use (KeyFor). Admins only, reading included. Keys are
 // stored encrypted (resources.SealSecret) and never sent back to a browser;
 // the list shows the last four characters.
 package apikeys
@@ -162,6 +162,22 @@ func (h *Handler) remove(c *gin.Context) {
 		return
 	}
 	h.respond(c, db, user.CircleID)
+}
+
+// KeyFor returns the crew's key for a site (e.g. "511wi.gov"), or "" if
+// there isn't one. With several, the one saved last wins. For server code
+// only: never send the result to a browser.
+func KeyFor(db *gorm.DB, jwtSecret string, circleID int, host string) (string, error) {
+	list := []APIKey{}
+	if err := db.Where("circle_id = ?", circleID).Order("updated_at DESC, id DESC").Find(&list).Error; err != nil {
+		return "", err
+	}
+	for _, k := range list {
+		if forHost(k.Domain, host) {
+			return resources.OpenSecret([]byte(jwtSecret), k.Sealed)
+		}
+	}
+	return "", nil
 }
 
 func Routes(r *gin.Engine, h *Handler, multiAuthMiddleware *auth.MultiAuthMiddleware) {

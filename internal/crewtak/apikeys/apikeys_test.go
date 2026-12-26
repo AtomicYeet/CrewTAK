@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	cModel "donetick.com/core/internal/circle/model"
 	"donetick.com/core/internal/crewtak/resources"
@@ -98,5 +99,39 @@ func TestAdminsOnlyAndNeverSentBack(t *testing.T) {
 	}
 	if code, out = do(1, "DELETE", "/1", nil); code != 200 || out != `{"res":[]}` {
 		t.Fatalf("delete: %d %s", code, out)
+	}
+}
+
+func TestKeyFor(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "k.db")), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&APIKey{}); err != nil {
+		t.Fatal(err)
+	}
+	const secret = "server secret"
+	base := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	add := func(circle int, domain, key string, at time.Time) {
+		sealed, err := resources.SealSecret([]byte(secret), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Create(&APIKey{CircleID: circle, Domain: domain, Sealed: sealed, UpdatedAt: at}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(1, "https://511wi.gov/", "newer", base.Add(time.Hour))
+	add(1, "511wi.gov", "older", base)
+	add(1, "api.example.com", "other site", base.Add(2*time.Hour))
+	add(2, "511wi.gov", "another crew", base.Add(3*time.Hour))
+	if got, err := KeyFor(db, secret, 1, "511wi.gov"); err != nil || got != "newer" {
+		t.Errorf("got %q %v", got, err)
+	}
+	if got, err := KeyFor(db, secret, 3, "511wi.gov"); err != nil || got != "" {
+		t.Errorf("no key: got %q %v", got, err)
+	}
+	if got, err := KeyFor(db, "changed secret", 1, "511wi.gov"); err == nil || got != "" {
+		t.Errorf("unreadable key: got %q %v", got, err)
 	}
 }
