@@ -22,6 +22,7 @@ import (
 	"donetick.com/core/internal/circle"
 	cRepo "donetick.com/core/internal/circle/repo"
 	crewapikeys "donetick.com/core/internal/crewtak/apikeys"
+	crewextinguishers "donetick.com/core/internal/crewtak/extinguishers"
 	crewgarbage "donetick.com/core/internal/crewtak/garbage"
 	crewhistory "donetick.com/core/internal/crewtak/history"
 	crewresources "donetick.com/core/internal/crewtak/resources"
@@ -190,6 +191,7 @@ func main() {
 		fx.Provide(func(db *gorm.DB, store storage.Storage, cfg *config.Config) *crewgarbage.Handler {
 			return crewgarbage.NewHandler(db, store, cfg)
 		}),
+		fx.Provide(crewextinguishers.NewHandler),
 		fx.Provide(crewhistory.NewHandler),
 		fx.Provide(crewapikeys.NewHandler),
 		fx.Provide(crewschedule.NewHandler),
@@ -273,6 +275,7 @@ func main() {
 			crewschedule.Routes,
 			crewshopping.Routes,
 			crewgarbage.Routes,
+			crewextinguishers.Routes,
 			crewhistory.Routes,
 			crewapikeys.Routes,
 			shiftinfo.StartPhoneSwaps,
