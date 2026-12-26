@@ -2,7 +2,7 @@
 // the Live Map. Plain Go only (no web server or database), so its tests run
 // on their own.
 //
-// The 511WI key stays on the server (container variable CREWTAK_511_KEY).
+// The 511WI key comes from Settings → API Keys and stays on the server.
 // The server fetches the camera list and shares one cached copy with every
 // open page. Video is not relayed or stored here: the browser plays it
 // straight from WisDOT.
@@ -27,9 +27,9 @@ import (
 )
 
 const (
-	// KeyVariable is the container variable that holds the 511WI key.
-	KeyVariable = "CREWTAK_511_KEY"
-	camerasURL  = "https://511wi.gov/api/v2/get/cameras"
+	// Domain is what the 511WI key is saved under in Settings → API Keys.
+	Domain     = "511wi.gov"
+	camerasURL = "https://511wi.gov/api/v2/get/cameras"
 
 	// Appleton International Airport (same point as the frontend's weather.js).
 	stationLat = 44.2581
@@ -141,7 +141,7 @@ type Client struct {
 	failed  time.Time
 }
 
-// New makes a client; a blank key means 511WI isn't set up.
+// New makes a client for one key.
 func New(key string) *Client {
 	return &Client{
 		client:  &http.Client{Timeout: 20 * time.Second},
@@ -180,9 +180,6 @@ func (c *Client) fetch(ctx context.Context) ([]Camera, error) {
 	return nearbyCameras(raw, RadiusMiles), nil
 }
 
-// Configured says whether there is a key.
-func (c *Client) Configured() bool { return c.key != "" }
-
 // Load returns the camera list, when it was fetched, and whether it's an old
 // copy kept because 511WI can't be reached.
 func (c *Client) Load() (list []Camera, at time.Time, stale bool, err error) {
@@ -207,5 +204,5 @@ func (c *Client) Load() (list []Camera, at time.Time, stale bool, err error) {
 	if c.cached != nil {
 		return c.cached, c.fetched, true, nil
 	}
-	return nil, time.Time{}, false, errors.New("511WI is unavailable right now")
+	return nil, time.Time{}, false, errors.New("Could not get the cameras from 511WI. It may be down, or the key in Settings → API Keys may be wrong.")
 }

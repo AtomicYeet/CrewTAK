@@ -1024,7 +1024,7 @@ await shot('11c-schedule', '/schedule')
   log('CAMERAS API NEEDS LOGIN:', anon.status === 401 ? 'OK' : `FAIL (${anon.status})`)
   await shot('11d-live-map', '/map')
   const note = await page.getByTestId('camera-note').innerText().catch(() => '')
-  log('LIVE MAP NOT SET UP NOTE:', /CREWTAK_511_KEY/.test(note) ? 'OK' : `FAIL (${JSON.stringify(note)})`)
+  log('LIVE MAP NOT SET UP NOTE:', /Settings → API Keys/.test(note) && /511wi\.gov/.test(note) ? 'OK' : `FAIL (${JSON.stringify(note)})`)
   const view = id => ({ id, description: '', videoUrl: `https://cameras.invalid/${id}.m3u8`, pageUrl: `https://511wi.gov/map/Cctv/${id}` })
   const fake = {
     configured: true, radiusMiles: 15, stale: false,

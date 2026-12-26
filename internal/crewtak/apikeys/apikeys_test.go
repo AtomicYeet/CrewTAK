@@ -92,6 +92,18 @@ func TestAdminsOnlyAndNeverSentBack(t *testing.T) {
 	if code, _ = do(1, "PUT", "/1", gin.H{"domain": "api2.example.com", "key": "new"}); code != 200 || stored() != "new" {
 		t.Fatalf("replace: %d", code)
 	}
+	for _, c := range []struct {
+		circle int
+		host   string
+		want   string
+	}{{1, "example.com", "new"}, {1, "511wi.gov", ""}, {2, "example.com", ""}} {
+		if got, err := Lookup(db, secret, c.circle, c.host); err != nil || got != c.want {
+			t.Errorf("lookup %d %s: %q %v", c.circle, c.host, got, err)
+		}
+	}
+	if _, err := Lookup(db, []byte("other secret"), 1, "example.com"); err == nil {
+		t.Error("read a key with the wrong server secret")
+	}
 	// Another crew's admin can't touch it.
 	if code, _ = do(4, "DELETE", "/1", nil); code != 404 {
 		t.Fatalf("other crew: %d", code)

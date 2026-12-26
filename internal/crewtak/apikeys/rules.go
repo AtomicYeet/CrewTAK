@@ -50,14 +50,29 @@ func normalize(f fields, creating bool) (fields, error) {
 	return out, nil
 }
 
+func parseDomain(d string) (*url.URL, error) {
+	if !strings.Contains(d, "://") {
+		d = "https://" + d
+	}
+	return url.Parse(d)
+}
+
+// isFor: a saved domain is host or something under it, however it was typed
+// (511wi.gov, www.511wi.gov, https://511wi.gov/api/v2).
+func isFor(saved, host string) bool {
+	u, err := parseDomain(saved)
+	if err != nil {
+		return false
+	}
+	h := strings.ToLower(u.Hostname())
+	return h == host || strings.HasSuffix(h, "."+host)
+}
+
 func validDomain(d string) bool {
 	if strings.ContainsAny(d, " \t\r\n") {
 		return false
 	}
-	if !strings.Contains(d, "://") {
-		d = "https://" + d
-	}
-	u, err := url.Parse(d)
+	u, err := parseDomain(d)
 	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" &&
 		!strings.HasSuffix(u.Host, ":") && u.User == nil
 }

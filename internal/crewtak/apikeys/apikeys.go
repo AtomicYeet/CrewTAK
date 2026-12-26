@@ -1,5 +1,5 @@
 // Package apikeys is Settings → API Keys: keys for outside services that
-// CrewTAK features will use later. Admins only, reading included. Keys are
+// CrewTAK features use (server code gets one with Lookup). Admins only, reading included. Keys are
 // stored encrypted (resources.SealSecret) and never sent back to a browser;
 // the list shows the last four characters.
 package apikeys
@@ -41,6 +41,22 @@ type Handler struct {
 
 func NewHandler(db *gorm.DB, cfg *config.Config) *Handler {
 	return &Handler{db: db, secret: []byte(cfg.Jwt.Secret)}
+}
+
+// Lookup returns a crew's key for host (e.g. "511wi.gov"), or "" when there
+// isn't one. The one saved last wins if there are several. For server use
+// only: never send it to a browser.
+func Lookup(db *gorm.DB, jwtSecret []byte, circleID int, host string) (string, error) {
+	var list []APIKey
+	if err := db.Where("circle_id = ?", circleID).Order("updated_at DESC, id DESC").Find(&list).Error; err != nil {
+		return "", err
+	}
+	for _, k := range list {
+		if isFor(k.Domain, host) {
+			return resources.OpenSecret(jwtSecret, k.Sealed)
+		}
+	}
+	return "", nil
 }
 
 // admin returns the signed-in user if they're an admin, writing the error

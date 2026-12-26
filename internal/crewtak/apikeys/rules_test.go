@@ -34,6 +34,19 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
+func TestIsFor(t *testing.T) {
+	for _, d := range []string{"511wi.gov", "511WI.gov", "www.511wi.gov", "https://511wi.gov/api/v2"} {
+		if !isFor(d, "511wi.gov") {
+			t.Errorf("%s not matched", d)
+		}
+	}
+	for _, d := range []string{"not511wi.gov", "511wi.gov.example.com", "example.com/511wi.gov"} {
+		if isFor(d, "511wi.gov") {
+			t.Errorf("%s matched", d)
+		}
+	}
+}
+
 func TestEnding(t *testing.T) {
 	if got := ending("sk_live_1234567890"); got != "7890" {
 		t.Errorf("got %q", got)
