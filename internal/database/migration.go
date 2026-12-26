@@ -15,6 +15,7 @@ import (
 	chModel "donetick.com/core/internal/chore/model"
 	cModel "donetick.com/core/internal/circle/model"
 	crewapikeys "donetick.com/core/internal/crewtak/apikeys"
+	crewextinguishers "donetick.com/core/internal/crewtak/extinguishers"
 	crewgarbage "donetick.com/core/internal/crewtak/garbage"
 	crewhistory "donetick.com/core/internal/crewtak/history"
 	crewresources "donetick.com/core/internal/crewtak/resources"
@@ -96,6 +97,7 @@ func Migration(db *gorm.DB) error {
 		shiftinfo.PhoneChange{},         // CrewTAK
 		crewgarbage.Arrival{},           // CrewTAK
 		crewgarbage.Settings{},          // CrewTAK
+		crewextinguishers.Check{},       // CrewTAK
 		crewhistory.Record{},            // CrewTAK
 		crewhistory.Entry{},             // CrewTAK
 		crewhistory.State{},             // CrewTAK

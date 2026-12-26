@@ -819,6 +819,26 @@ const garbageIds = {}
   await api('/crewtak/garbage-settings', { method: 'PUT', body: '{"doneAfterHours":4}' }, token)
   log('GARBAGE SETTINGS:', set?.doneAfterHours === 6 && /Only admins/.test(crewSet?.error || '') ? 'OK' : 'FAIL')
 }
+// Fire Extinguishers (added 26 Dec 2026): areas by shift, crossed off by hand.
+const extOpen = {}
+{
+  const crewTok = (await api('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'smokeshift', password: 'shift-pass-1' }) })).access_token
+  const E = '/crewtak/extinguishers'
+  const start = await api(E, {}, crewTok)
+  const month = start?.month
+  for (const s of ['A', 'B', 'C']) extOpen[s] = (start?.res || []).filter(a => a.shift === s).map(a => a.name)
+  log('EXTINGUISHERS LIST:', start?.res?.length === 18 && extOpen.A.length === 10 && extOpen.B.length === 3 && extOpen.C.length === 5 && start.res.every(a => !a.check) ? 'OK' : `FAIL (${JSON.stringify(start).slice(0, 200)})`)
+  const put = (key, b, tok = crewTok) => api(`${E}/${key}`, { method: 'PUT', body: JSON.stringify({ month, ...b }) }, tok)
+  const pick = (b, k) => (b?.res || []).find(a => a.key === k)?.check
+  const done = pick(await put('sre', { done: true }), 'sre')
+  const flagged = pick(await put('sre', { done: true, issue: true, note: 'Gauge in red' }, token), 'sre')
+  const noNote = await put('sre', { done: true, issue: true })
+  const undone = pick(await put('sre', { done: false }), 'sre')
+  const old = await put('sre', { done: true, month: '2020-01' })
+  log('EXTINGUISHERS CHECK + ISSUE + UNDO:', done?.by === 'Smoke Shift' && done?.source === 'hand' && flagged?.by === 'Smoke Shift' && flagged?.issue && flagged?.note === 'Gauge in red' && !undone ? 'OK' : `FAIL (${JSON.stringify([done, flagged, undone])})`,
+    '| issue needs a note:', /what's wrong/.test(noNote?.error || '') ? 'OK' : 'FAIL',
+    '| other month refused:', /this month/.test(old?.error || '') ? 'OK' : 'FAIL')
+}
 // Settings → API Keys (added 26 Dec 2026): admins only, key never sent back.
 {
   const crewTok = (await api('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'smokeshift', password: 'shift-pass-1' }) })).access_token
@@ -1387,6 +1407,38 @@ try {
 } catch (e) {
   log('GARBAGE page flow failed:', e.message)
 }
+// Fire Extinguishers page.
+try {
+  await page.goto(`${BASE}/extinguishers`)
+  await page.waitForTimeout(2000)
+  const row = k => page.getByTestId(`extinguisher-${k}`)
+  await row('t-hangars').getByRole('button', { name: /^done$/i }).click()
+  await page.waitForTimeout(1000)
+  await row('vehicles').getByRole('button', { name: /^issue$/i }).click()
+  await row('vehicles').getByRole('button', { name: /^save$/i }).click()
+  await page.waitForTimeout(300)
+  const err = await row('vehicles').innerText()
+  await row('vehicles').getByLabel("What's wrong").fill('Truck 31: pin missing')
+  await page.screenshot({ path: `${OUT}/27a-extinguisher-issue.png` })
+  await row('vehicles').getByRole('button', { name: /^save$/i }).click()
+  await page.waitForTimeout(1000)
+  await row('rental-cars').getByRole('button', { name: /^done$/i }).click()
+  await page.waitForTimeout(1000)
+  await page.reload()
+  await page.waitForTimeout(2000)
+  const t = await row('t-hangars').innerText()
+  const v = await row('vehicles').innerText()
+  const deco = await row('t-hangars').locator('p').first().evaluate(el => getComputedStyle(el).textDecorationLine)
+  await shot('27b-extinguishers', null, { wait: 300, fullPage: true })
+  log('EXTINGUISHERS PAGE DONE:', deco.includes('line-through') && /Crew Test.*by hand/i.test(t.replace(/\s+/g, ' ')) ? 'OK' : `FAIL (${deco} ${t})`,
+    '| issue flagged:', /issue found/i.test(v) && /pin missing/.test(v) ? 'OK' : `FAIL (${v})`,
+    '| note needed:', /what's wrong/i.test(err) ? 'OK' : 'FAIL')
+  await row('rental-cars').getByRole('button', { name: /^undo$/i }).click()
+  await page.waitForTimeout(1000)
+  log('EXTINGUISHERS PAGE UNDO:', (await row('rental-cars').getByRole('button', { name: /^done$/i }).count()) === 1 ? 'OK' : 'FAIL')
+} catch (e) {
+  log('EXTINGUISHERS page flow failed:', e.message)
+}
 // API Keys page.
 try {
   await shot('26a-settings-api-keys', '/settings', { wait: 1500, fullPage: true })
@@ -1624,6 +1676,12 @@ await shot('13-display-tv', '/display', { wait: 6000 })
   const garbage = (await page.getByTestId('display-garbage').innerText().catch(() => '')).replace(/\s+/g, ' ')
   const gStatus = await page.getByTestId(`display-garbage-${garbageIds.now}`).getAttribute('data-status').catch(() => null)
   log('DISPLAY GARBAGE:', garbage, gStatus === 'active' && !/GDL/.test(garbage) ? 'OK' : `FAIL (${gStatus})`)
+  // Only the shift on duty's areas that are left (T-Hangars and Vehicles are done).
+  const ext = (await page.getByTestId('display-extinguishers').innerText().catch(() => '')).replace(/\s+/g, ' ')
+  const extShift = ['A', 'B', 'C'].find(s => new RegExp(`${s} Shift`, 'i').test(ext))
+  const extLeft = Object.entries(extOpen).flatMap(([s, l]) => l.map(n => [s, n])).filter(([, n]) => ext.includes(n))
+  const extWant = (extOpen[extShift] || []).filter(n => n !== 'T-Hangars' && n !== 'Vehicles').length
+  log('DISPLAY EXTINGUISHERS:', ext, extShift && extLeft.length === extWant && extLeft.every(([s]) => s === extShift) ? 'OK' : `FAIL (${extShift} ${extLeft.length}/${extWant})`)
   log('DISPLAY ROADS HIDDEN WITH NOTHING TO SHOW:', (await page.getByTestId('display-roads').count()) === 0 ? 'OK' : 'FAIL')
   log('DISPLAY NO PENCIL:', (await page.locator('[data-testid=EditRoundedIcon]').count()) === 0 ? 'OK' : 'FAIL')
   log('DISPLAY WEATHER NOT TRUNCATED:', cut.length === 0 ? 'OK' : `FAIL (${cut.join(' | ')})`)
@@ -1714,6 +1772,7 @@ await page.goto(`${BASE}/garbage`)
 await page.waitForTimeout(1500)
 await page.getByRole('button', { name: /^add regulated garbage$/i }).click()
 await shot('17g-mobile-garbage-form', null, { wait: 500 })
+await shot('17i-mobile-extinguishers', '/extinguishers', { wait: 2500, fullPage: true })
 await shot('17h-mobile-history', '/history', { wait: 2500 })
 
 // Words that should not appear anywhere now.
