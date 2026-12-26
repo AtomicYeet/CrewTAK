@@ -140,7 +140,7 @@ func TestPasswordsBlock(t *testing.T) {
 		t.Fatalf("delete full block: %d %s", w.Code, w.Body.String())
 	}
 	if blocks := e.blocks(managerID); blocks.Res[3].Count == nil || *blocks.Res[3].Count != 2 {
-		t.Fatalf("count: %+v", blocks.Res[4])
+		t.Fatalf("count: %+v", blocks.Res[3])
 	}
 }
 
