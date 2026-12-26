@@ -272,19 +272,20 @@ func setDone(e *Entry, a garbage.Arrival, hours int, names map[int]string) {
 	}
 }
 
-// record saves one finished shift. skipEmpty leaves out shifts with nothing in
-// them (used when filling in from before the history started).
-func record(db *gorm.DB, circleID int, tour string, backfilled, skipEmpty bool, now time.Time) error {
+// record saves one finished shift and says whether it did. When filling in
+// from before the history started (backfilled), shifts with nothing in them
+// are left out; so is anything stored under a date no crew came on.
+func record(db *gorm.DB, circleID int, tour string, backfilled bool, now time.Time) (bool, error) {
 	start, end, ok := shiftinfo.TourBounds(tour)
 	if !ok {
-		return nil
+		return false, nil
 	}
 	entries, err := build(db, circleID, tour, start, end)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if len(entries) == 0 && skipEmpty {
-		return nil
+	if len(entries) == 0 && backfilled {
+		return false, nil
 	}
 	shift := shiftinfo.ShiftFor(start)
 	rec := Record{
@@ -292,12 +293,13 @@ func record(db *gorm.DB, circleID int, tour string, backfilled, skipEmpty bool, 
 		Backfilled: backfilled, RecordedAt: now.UTC(),
 		Search: searchText(shift+" Shift", dateText(start)),
 	}
-	return db.Transaction(func(tx *gorm.DB) error {
+	err = db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&rec).Error; err != nil {
 			return err
 		}
 		return addEntries(tx, circleID, rec.ID, entries)
 	})
+	return err == nil, err
 }
 
 func addEntries(tx *gorm.DB, circleID, recordID int, entries []Entry) error {
@@ -386,14 +388,18 @@ func recordCrew(db *gorm.DB, circleID int, now time.Time) (int, error) {
 		}
 	}
 	sort.Strings(tours)
-	for i, t := range tours {
-		early := t < firstLive
-		if err := record(db, circleID, t, early, early, now); err != nil {
-			return i, err
+	recorded := 0
+	for _, t := range tours {
+		ok, err := record(db, circleID, t, t < firstLive, now)
+		if err != nil {
+			return recorded, err
+		}
+		if ok {
+			recorded++
 		}
 	}
 	// Everything that ended before this shift is recorded now.
-	return len(tours), shiftinfo.PurgeAWS(db, circleID, now)
+	return recorded, shiftinfo.PurgeAWS(db, circleID, now)
 }
 
 const recordEvery = time.Minute
@@ -415,7 +421,7 @@ func StartRecording(lc fx.Lifecycle, h *Handler) {
 						if err != nil {
 							log.Printf("crewtak: shift history: %v", err)
 						} else if n > 0 {
-							log.Printf("crewtak: checked %d finished shift(s) into the shift history", n)
+							log.Printf("crewtak: recorded %d finished shift(s) in the shift history", n)
 						}
 					}
 				}
