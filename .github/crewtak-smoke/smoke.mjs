@@ -1025,6 +1025,19 @@ await shot('11c-schedule', '/schedule')
   await shot('11d-live-map', '/map')
   const note = await page.getByTestId('camera-note').innerText().catch(() => '')
   log('LIVE MAP NOT SET UP NOTE:', /Settings → API Keys/.test(note) && /511wi\.gov/.test(note) ? 'OK' : `FAIL (${JSON.stringify(note)})`)
+  const noAlerts = await api('/crewtak/roads/alerts', {}, token)
+  const anonAlerts = await fetch(`${BASE}/api/v1/crewtak/roads/alerts`)
+  log('ROAD ALERTS API WITHOUT KEY:', noAlerts?.configured === false ? 'OK' : `FAIL (${JSON.stringify(noAlerts)})`,
+    '| needs login:', anonAlerts.status === 401 ? 'OK' : `FAIL (${anonAlerts.status})`)
+  // A key saved in Settings → API Keys is used right away. This one is made
+  // up, so 511WI should refuse it; the answer must never repeat the key.
+  const saved = await api('/crewtak/api-keys', { method: 'POST', body: JSON.stringify({ domain: 'https://511wi.gov', key: 'smokeNotARealKey0000', note: 'smoke' }) }, token)
+  const withKey = await api('/crewtak/roads/cameras', {}, token)
+  log('511 KEY FROM API KEYS:', withKey?.configured !== false && !JSON.stringify(withKey).includes('smokeNot') ? 'OK' : 'FAIL', JSON.stringify(withKey).slice(0, 200))
+  const row511 = (saved?.res || []).find(k => k.domain.includes('511wi.gov'))
+  await api(`/crewtak/api-keys/${row511?.id}`, { method: 'DELETE' }, token)
+  const keyGone = await api('/crewtak/roads/cameras', {}, token)
+  log('511 KEY REMOVED:', keyGone?.configured === false ? 'OK' : `FAIL (${JSON.stringify(keyGone).slice(0, 200)})`)
   const view = id => ({ id, description: '', videoUrl: `https://cameras.invalid/${id}.m3u8`, pageUrl: `https://511wi.gov/map/Cctv/${id}` })
   const fake = {
     configured: true, radiusMiles: 15, stale: false,
@@ -1573,8 +1586,30 @@ await shot('13-display-tv', '/display', { wait: 6000 })
   const garbage = (await page.getByTestId('display-garbage').innerText().catch(() => '')).replace(/\s+/g, ' ')
   const gStatus = await page.getByTestId(`display-garbage-${garbageIds.now}`).getAttribute('data-status').catch(() => null)
   log('DISPLAY GARBAGE:', garbage, gStatus === 'active' && !/GDL/.test(garbage) ? 'OK' : `FAIL (${gStatus})`)
+  log('DISPLAY ROADS HIDDEN WITH NOTHING TO SHOW:', (await page.getByTestId('display-roads').count()) === 0 ? 'OK' : 'FAIL')
   log('DISPLAY NO PENCIL:', (await page.locator('[data-testid=EditRoundedIcon]').count()) === 0 ? 'OK' : 'FAIL')
   log('DISPLAY WEATHER NOT TRUNCATED:', cut.length === 0 ? 'OK' : `FAIL (${cut.join(' | ')})`)
+}
+// Roads panel with made-up 511WI news (added 26 Dec 2026).
+{
+  const fetchedAt = new Date().toISOString()
+  const news = {
+    configured: true,
+    events: { available: true, fetchedAt, list: [
+      { id: '1', kind: 'incident', roadway: 'I-41', direction: 'Northbound', description: 'Smoke crash. All lanes are blocked.', fullClosure: true, miles: 4.6 },
+      { id: '2', kind: 'closure', roadway: 'WIS 76', direction: 'Unknown', description: 'Smoke closure.', fullClosure: true, miles: 3.1 },
+      { id: '3', kind: 'closure', roadway: 'WIS 96', direction: 'Unknown', description: 'Smoke extra.', fullClosure: true, miles: 9 },
+    ] },
+    winter: { available: true, fetchedAt, list: [{ condition: 'Completely Covered', roads: ['I-41', 'WIS 15'] }] },
+  }
+  await page.route('**/crewtak/roads/alerts', r => r.fulfill({ json: news }))
+  await shot('13b-display-roads', '/display', { wait: 4000 })
+  const roads = (await page.getByTestId('display-roads').innerText().catch(() => '')).replace(/\s+/g, ' ')
+  log('DISPLAY ROADS:', /Completely Covered ?I-41, WIS 15/.test(roads) && /Smoke crash\. All lanes are blocked\./.test(roads) && /\+1 more/.test(roads) ? 'OK' : `FAIL (${roads})`,
+    '| credit:', /WisDOT.*©/.test(roads) ? 'OK' : 'FAIL')
+  await page.unroute('**/crewtak/roads/alerts')
+  await page.goto(`${BASE}/display`)
+  await page.waitForTimeout(3000)
 }
 // Edit straight from the board: tap FF2 phone, pick someone, check it saved.
 try {

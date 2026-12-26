@@ -1,97 +1,103 @@
-// Package roads serves WisDOT 511WI road data to the Live Map (/map): for
-// now, the traffic cameras near the airport. The lookup is in cams; the key
-// is the crew's Settings → API Keys entry for 511wi.gov.
+// Package roads serves WisDOT 511WI road data: traffic cameras for the Live
+// Map (/map), and incidents, closures and winter road conditions for the wall
+// display (/display). The lookups are in wisdot.
+//
+// The 511WI key is the crew's Settings → API Keys entry for 511wi.gov. It's
+// read on every request, so adding, changing or deleting it works right away.
 package roads
 
 import (
 	"log"
-	"sync"
 	"time"
 
 	"donetick.com/core/config"
 	auth "donetick.com/core/internal/auth"
 	"donetick.com/core/internal/crewtak/apikeys"
-	"donetick.com/core/internal/crewtak/roads/cams"
+	"donetick.com/core/internal/crewtak/roads/wisdot"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
-// crewCams is a crew's camera list and the key it was made with.
-type crewCams struct {
-	key    string
-	client *cams.Client
-}
+// Road news older than this isn't shown as current.
+const tooOld = 30 * time.Minute
 
 type Handler struct {
 	db     *gorm.DB
 	secret []byte
-
-	mu    sync.Mutex
-	crews map[int]crewCams
+	wisdot *wisdot.Client
 }
 
 func NewHandler(db *gorm.DB, cfg *config.Config) *Handler {
-	return &Handler{db: db, secret: []byte(cfg.Jwt.Secret), crews: map[int]crewCams{}}
+	return &Handler{db: db, secret: []byte(cfg.Jwt.Secret), wisdot: wisdot.New()}
 }
 
-// clientFor returns the crew's camera client, or nil when there's no 511WI
-// key. A changed key starts over with a new one, so it works straight away.
-func (h *Handler) clientFor(db *gorm.DB, circleID int) (*cams.Client, error) {
-	key, err := apikeys.Lookup(db, h.secret, circleID, cams.Domain)
-	if err != nil {
-		return nil, err
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if key == "" {
-		delete(h.crews, circleID)
-		return nil, nil
-	}
-	if have, ok := h.crews[circleID]; ok && have.key == key {
-		return have.client, nil
-	}
-	client := cams.New(key)
-	h.crews[circleID] = crewCams{key: key, client: client}
-	return client, nil
-}
-
-// A page request gets about 10 s, and the whole state's list can take longer.
-const pageWait = 8 * time.Second
-
-func (h *Handler) cameras(c *gin.Context) {
-	user, ok := auth.CurrentUser(c)
-	if !ok {
+// key finds the 511WI key for the signed-in person's crew ("" when there
+// isn't one). It writes the error response itself when ok is false.
+func (h *Handler) key(c *gin.Context) (key string, ok bool) {
+	user, signedIn := auth.CurrentUser(c)
+	if !signedIn {
 		c.JSON(401, gin.H{"error": "User not authenticated"})
-		return
+		return "", false
 	}
-	client, err := h.clientFor(h.db.WithContext(c), user.CircleID)
+	key, err := apikeys.Lookup(h.db.WithContext(c), h.secret, user.CircleID, wisdot.Host)
 	if err != nil {
 		log.Printf("crewtak roads: reading the 511WI key: %v", err)
 		c.JSON(500, gin.H{"error": "Could not read the 511WI key. An admin may need to enter it again in Settings → API Keys."})
+		return "", false
+	}
+	return key, true
+}
+
+func (h *Handler) cameras(c *gin.Context) {
+	key, ok := h.key(c)
+	if !ok {
 		return
 	}
-	if client == nil {
-		c.JSON(200, gin.H{"res": []cams.Camera{}, "configured": false, "radiusMiles": cams.RadiusMiles})
+	if key == "" {
+		c.JSON(200, gin.H{"res": []wisdot.Camera{}, "configured": false, "radiusMiles": wisdot.CameraMiles})
 		return
 	}
-	answer := make(chan func(), 1)
-	go func() {
-		list, at, stale, err := client.Load()
-		answer <- func() {
-			if err != nil {
-				c.JSON(502, gin.H{"error": err.Error()})
-				return
-			}
-			c.JSON(200, gin.H{"res": list, "configured": true, "radiusMiles": cams.RadiusMiles, "fetchedAt": at.UTC(), "stale": stale})
-		}
-	}()
-	select {
-	case respond := <-answer:
-		respond()
-	case <-time.After(pageWait):
-		// The lookup carries on and is kept; the page asks again by itself.
-		c.JSON(503, gin.H{"error": "511WI is taking a while. Try again in a moment."})
+	r := h.wisdot.Cameras(key)
+	if !r.Has {
+		c.JSON(502, gin.H{"error": r.Err.Error()})
+		return
 	}
+	c.JSON(200, gin.H{"res": r.Data, "configured": true, "radiusMiles": wisdot.CameraMiles, "fetchedAt": r.At.UTC(), "stale": r.Err != nil})
+}
+
+// alerts is what the wall display's Roads panel shows. Each half says for
+// itself whether it's current, so one failing doesn't hide the other.
+func (h *Handler) alerts(c *gin.Context) {
+	key, ok := h.key(c)
+	if !ok {
+		return
+	}
+	if key == "" {
+		c.JSON(200, gin.H{"configured": false})
+		return
+	}
+	// Ask for both at once so the page waits for the slower one, not the sum.
+	winterCh := make(chan wisdot.Result[[]wisdot.WinterRoad], 1)
+	go func() { winterCh <- h.wisdot.Winter(key) }()
+	events, winter := h.wisdot.Events(key), <-winterCh
+	c.JSON(200, gin.H{
+		"configured":  true,
+		"events":      part(events),
+		"winter":      part(winter),
+		"eventMiles":  wisdot.EventMiles,
+		"winterMiles": wisdot.WinterMiles,
+	})
+}
+
+func part[T any](r wisdot.Result[[]T]) gin.H {
+	if !r.Has || time.Since(r.At) > tooOld {
+		return gin.H{"available": false, "loading": r.Err == wisdot.ErrLoading, "list": []T{}}
+	}
+	list := r.Data
+	if list == nil {
+		list = []T{}
+	}
+	return gin.H{"available": true, "list": list, "fetchedAt": r.At.UTC()}
 }
 
 func Routes(r *gin.Engine, h *Handler, multiAuthMiddleware *auth.MultiAuthMiddleware) {
@@ -99,5 +105,6 @@ func Routes(r *gin.Engine, h *Handler, multiAuthMiddleware *auth.MultiAuthMiddle
 	g.Use(multiAuthMiddleware.MiddlewareFunc())
 	{
 		g.GET("cameras", h.cameras)
+		g.GET("alerts", h.alerts)
 	}
 }
