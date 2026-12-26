@@ -5,6 +5,7 @@
 package apikeys
 
 import (
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,6 +31,7 @@ type APIKey struct {
 	UpdatedBy     int       `json:"-" gorm:"column:updated_by"`
 	UpdatedAt     time.Time `json:"updatedAt" gorm:"column:updated_at"`
 	UpdatedByName string    `json:"updatedByName" gorm:"-"`
+	Testable      bool      `json:"testable" gorm:"-"` // has a Test button (check.go)
 }
 
 func (APIKey) TableName() string { return "crewtak_api_keys" }
@@ -87,6 +89,7 @@ func (h *Handler) respond(c *gin.Context, db *gorm.DB, circleID int) {
 	names := resources.UserNames(db, ids)
 	for i := range list {
 		list[i].UpdatedByName = names[list[i].UpdatedBy]
+		list[i].Testable = serviceFor(list[i].Domain) != nil
 	}
 	sort.SliceStable(list, func(i, j int) bool {
 		a, b := strings.ToLower(list[i].Domain), strings.ToLower(list[j].Domain)
@@ -180,6 +183,33 @@ func (h *Handler) remove(c *gin.Context) {
 	h.respond(c, db, user.CircleID)
 }
 
+// test asks the service whether it accepts the saved key. A refused key is
+// still a 200 here: {res: {ok: false, message}}.
+func (h *Handler) test(c *gin.Context) {
+	db := h.db.WithContext(c)
+	user, ok := h.admin(c, db)
+	if !ok {
+		return
+	}
+	row, ok := h.find(c, db, user.CircleID)
+	if !ok {
+		return
+	}
+	s := serviceFor(row.Domain)
+	if s == nil {
+		c.JSON(400, gin.H{"error": "CrewTAK doesn't know how to test this service yet"})
+		return
+	}
+	key, err := resources.OpenSecret(h.secret, row.Sealed)
+	if err != nil {
+		c.JSON(500, gin.H{"error": "This key can't be read any more. Edit it and enter the key again."})
+		return
+	}
+	// The server normally cuts answers off at 5 s.
+	_ = http.NewResponseController(c.Writer).SetWriteDeadline(time.Now().Add(checkTimeout + 4*time.Second))
+	c.JSON(200, gin.H{"res": s.check(c.Request.Context(), http.DefaultClient, key)})
+}
+
 func Routes(r *gin.Engine, h *Handler, multiAuthMiddleware *auth.MultiAuthMiddleware) {
 	register(r, h, multiAuthMiddleware.MiddlewareFunc())
 }
@@ -191,4 +221,5 @@ func register(r *gin.Engine, h *Handler, authed gin.HandlerFunc) {
 	g.POST("", h.save)
 	g.PUT("/:id", h.save)
 	g.DELETE("/:id", h.remove)
+	g.POST("/:id/test", h.test)
 }

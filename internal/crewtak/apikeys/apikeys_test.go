@@ -60,7 +60,7 @@ func TestAdminsOnlyAndNeverSentBack(t *testing.T) {
 	entry := gin.H{"domain": "api.example.com", "key": key, "note": "radar"}
 
 	for _, user := range []int{2, 3} {
-		for _, call := range [][2]string{{"GET", ""}, {"POST", ""}, {"PUT", "/1"}, {"DELETE", "/1"}} {
+		for _, call := range [][2]string{{"GET", ""}, {"POST", ""}, {"PUT", "/1"}, {"DELETE", "/1"}, {"POST", "/1/test"}} {
 			if code, _ := do(user, call[0], call[1], entry); code != 403 {
 				t.Errorf("user %d %s: %d", user, call[0], code)
 			}
@@ -103,6 +103,20 @@ func TestAdminsOnlyAndNeverSentBack(t *testing.T) {
 	}
 	if _, err := Lookup(db, []byte("other secret"), 1, "example.com"); err == nil {
 		t.Error("read a key with the wrong server secret")
+	}
+	// Only services CrewTAK knows can be tested (check_test.go has the rest).
+	if code, out = do(1, "POST", "/1/test", nil); code != 400 || !strings.Contains(out, "know how to test") {
+		t.Fatalf("test unknown service: %d %s", code, out)
+	}
+	if code, _ = do(4, "POST", "/1/test", nil); code != 404 {
+		t.Fatalf("test by other crew: %d", code)
+	}
+	if code, out = do(1, "POST", "", gin.H{"domain": "app.emergencynetworking.com", "key": "x"}); code != 200 ||
+		strings.Count(out, `"testable":true`) != 1 || strings.Count(out, `"testable":false`) != 1 {
+		t.Fatalf("testable: %d %s", code, out)
+	}
+	if code, _ = do(1, "DELETE", "/2", nil); code != 200 {
+		t.Fatalf("delete second: %d", code)
 	}
 	// Another crew's admin can't touch it.
 	if code, _ = do(4, "DELETE", "/1", nil); code != 404 {

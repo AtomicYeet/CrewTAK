@@ -828,6 +828,16 @@ const garbageIds = {}
   const made = await api('/crewtak/api-keys', { method: 'POST', body }, token)
   log('API KEYS:', made?.res?.[0]?.ending === '3456' && !JSON.stringify(made).includes('smoke_key') ? 'OK' : `FAIL (${JSON.stringify(made).slice(0, 200)})`,
     '| crew refused:', /Only admins/.test(crewGet?.error || '') && /Only admins/.test(crewAdd?.error || '') ? 'OK' : 'FAIL')
+  // Test button: made-up keys, so each service should refuse them.
+  for (const domain of ['511wi.gov', 'app.emergencynetworking.com']) {
+    const list = await api('/crewtak/api-keys', { method: 'POST', body: JSON.stringify({ domain, key: 'smokeNotARealKey0000' }) }, token)
+    const row = (list?.res || []).find(k => k.domain === domain)
+    const crewTest = await api(`/crewtak/api-keys/${row?.id}/test`, { method: 'POST' }, crewTok)
+    const tested = await api(`/crewtak/api-keys/${row?.id}/test`, { method: 'POST' }, token)
+    await api(`/crewtak/api-keys/${row?.id}`, { method: 'DELETE' }, token)
+    log(`API KEY TEST ${domain}:`, row?.testable && tested?.res?.ok === false && /didn't accept/.test(tested.res.message) ? 'OK' : 'FAIL', JSON.stringify(tested),
+      '| crew refused:', /Only admins/.test(crewTest?.error || '') ? 'OK' : 'FAIL')
+  }
 }
 // Shift History (added 26 Dec 2026): assignments on an old shift get filled in
 // by the server within a minute or so; checked further down.
@@ -1405,6 +1415,16 @@ try {
   const row = page.locator('[data-testid^=api-key-]').filter({ hasText: 'metar.example.com' })
   const text = await row.innerText().catch(() => '')
   log('API KEYS PAGE ADD:', /•+4321/.test(text) && /Weather/.test(text) ? 'OK' : `FAIL (${text})`)
+  log('API KEYS PAGE NO TEST BUTTON FOR UNKNOWN:', (await row.getByRole('button', { name: /^test/i }).count()) === 0 ? 'OK' : 'FAIL')
+  // Test button, with a made-up key.
+  const en = await api('/crewtak/api-keys', { method: 'POST', body: JSON.stringify({ domain: 'app.emergencynetworking.com', key: 'smokeNotARealKey0000' }) }, token)
+  await page.reload()
+  await page.waitForTimeout(1500)
+  await page.getByRole('button', { name: 'Test app.emergencynetworking.com' }).click()
+  const said = await page.getByTestId('key-test-result').innerText({ timeout: 12000 }).catch(() => '')
+  await shot('26d-api-key-test', null, { wait: 300 })
+  log('API KEYS PAGE TEST:', /Emergency Networking/.test(said) ? 'OK' : 'FAIL', `(${said})`)
+  await api(`/crewtak/api-keys/${(en?.res || []).find(k => k.domain.includes('emergency'))?.id}`, { method: 'DELETE' }, token)
   await row.getByRole('button', { name: /^delete/i }).click()
   await page.getByTestId('api-key-confirm-delete').click()
   await page.waitForTimeout(1200)
