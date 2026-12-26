@@ -1,0 +1,46 @@
+name: CrewTAK roads check
+
+# Tests and builds this side branch and runs the smoke test against the built
+# server. Publishes nothing but a results branch (roads-check-results).
+on:
+  push:
+    branches: [roads-check]
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env: { TZ: America/Chicago }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: AtomicYeet/CrewTAKfrontend, ref: roads-check, path: frontend-code }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Go
+        run: |
+          mkdir -p smoke-out; set -o pipefail
+          (go vet ./internal/crewtak/... . && go test ./internal/crewtak/...) 2>&1 | tee smoke-out/go.txt
+      - name: Frontend and server
+        run: |
+          set -o pipefail
+          (cd frontend-code && npm ci && npx vite build --mode selfhosted) 2>&1 | tail -30 | tee smoke-out/build.txt
+          rm -rf frontend/dist && cp -r frontend-code/dist frontend/dist
+          docker build -q -t crewtak-check . 2>&1 | tee -a smoke-out/build.txt
+          docker run -d --name crewtak -p 2021:2021 -e TZ=America/Chicago crewtak-check
+          for i in $(seq 1 60); do curl -fsS http://localhost:2021/api/v1/health >/dev/null && break; sleep 2; done
+      - name: Smoke
+        working-directory: .github/crewtak-smoke
+        env: { OUT_DIR: '${{ github.workspace }}/smoke-out' }
+        run: |
+          npm init -y >/dev/null; npm install playwright@1; npx playwright install --with-deps chromium
+          node smoke.mjs
+      - name: Results
+        if: always()
+        run: |
+          docker logs crewtak > smoke-out/container.log 2>&1 || true
+          cd smoke-out && git init -q && git checkout -q -b roads-check-results && git add -A
+          git -c user.name=crewtak-ci -c user.email=ci@localhost commit -qm "Check ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" roads-check-results
