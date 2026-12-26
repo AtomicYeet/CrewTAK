@@ -68,6 +68,7 @@ type testUserRow struct {
 	ID          int
 	DisplayName string
 	Username    string
+	UnionMember bool
 }
 
 func (testUserRow) TableName() string { return "users" }
@@ -94,7 +95,7 @@ func newDocTestEnv(t *testing.T) *docTestEnv {
 	if err := db.AutoMigrate(&Document{}, &DocumentVersion{}, &ResourceBlock{}, &ResourceModule{}, &Contact{}, &Secret{}, &SecretView{}, &cModel.UserCircle{}, &testUserRow{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	for _, u := range []testUserRow{{ID: managerID, DisplayName: "Todd", Username: "todd"}, {ID: crewID, Username: "steven"}} {
+	for _, u := range []testUserRow{{ID: managerID, DisplayName: "Todd", Username: "todd", UnionMember: true}, {ID: crewID, Username: "steven", UnionMember: true}} {
 		if err := db.Create(&u).Error; err != nil {
 			t.Fatalf("user: %v", err)
 		}

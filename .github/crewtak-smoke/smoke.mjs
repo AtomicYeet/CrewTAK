@@ -730,7 +730,15 @@ const docUpload = async (path, fields, file, name, tok = token) => {
 {
   const sog = await docUpload('/crewtak/documents', { category: 'policies', title: ' SOG  A22 ', notes: 'Holdovers' }, SMOKE_PDF('sog a22 v1'), 'SOG_A22.pdf')
   const sog3 = await docUpload('/crewtak/documents', { category: 'policies', title: 'SOG A3' }, SMOKE_PDF('sog a3'), 'a3.pdf')
-  const cba = await docUpload('/crewtak/documents', { category: 'union' }, SMOKE_PDF('cba'), 'Local_1234 CBA 2026.pdf')
+  // Union Docs (IAFF Union module since 26 Dec 2026): union members only, so
+  // the smoke admin is refused and a manager who's a member uploads.
+  const uMgr = await api('/users/subaccounts', { method: 'POST', body: JSON.stringify({ childName: 'smokeunionmgr', password: 'union-pass-1', role: 'manager', unionMember: true }) }, token)
+  const uTok = (await api('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'smokeunionmgr', password: 'union-pass-1' }) }))?.access_token
+  const adminCba = await docUpload('/crewtak/documents', { category: 'union' }, SMOKE_PDF('cba'), 'CBA.pdf')
+  const adminUnion = await fetch(`${BASE}/api/v1/crewtak/documents?category=union`, { headers: { Authorization: `Bearer ${token}` } })
+  log('UNION DOCS MEMBERS ONLY:', adminCba.status === 403 && adminUnion.status === 403 ? 'OK' : `FAIL (${adminCba.status} ${adminUnion.status})`)
+  const cba = await docUpload('/crewtak/documents', { category: 'union' }, SMOKE_PDF('cba'), 'Local_1234 CBA 2026.pdf', uTok)
+  await api(`/users/subaccounts/${uMgr?.res?.id}`, { method: 'DELETE' }, token)
   const gone = await docUpload('/crewtak/documents', { category: 'policies', title: 'Delete Me' }, SMOKE_PDF('x'), 'x.pdf')
   log('DOCUMENTS UPLOAD:', sog.status === 200 && sog.body?.res?.title === 'SOG A22' && sog3.status === 200 ? 'OK' : `FAIL (${sog.status} ${JSON.stringify(sog.body).slice(0, 160)})`,
     '| title from file name:', cba.body?.res?.title === 'Local 1234 CBA 2026' ? 'OK' : `FAIL (${cba.body?.res?.title})`)
@@ -844,7 +852,7 @@ const historyTour = '2026-11-07'
   const blocks = await api('/crewtak/resource-blocks', {}, token)
   const keys = (blocks?.res || []).map(b => b.key).join(',')
   const crashBlock = (blocks?.res || []).find(b => b.key === 'crash-charts')
-  log('RESOURCE BLOCKS LIST:', keys, keys === 'contacts,policies,union,crash-charts' && blocks?.canEditSettings === true ? 'OK' : 'FAIL',
+  log('RESOURCE BLOCKS LIST:', keys, keys === 'contacts,policies,crash-charts' && blocks?.canEditSettings === true ? 'OK' : 'FAIL',
     '| crash charts types:', (crashBlock?.fileTypes || []).join(',') === 'pdf,image' ? 'OK' : `FAIL (${JSON.stringify(crashBlock)})`)
   const PNG = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])], { type: 'image/png' })
   const chart = await docUpload('/crewtak/documents', { category: 'crash-charts' }, PNG, 'Boeing_737-800.png')
@@ -864,14 +872,14 @@ const historyTour = '2026-11-07'
   const crewOpen = await rawStatus('/crewtak/documents?category=pre-plans', {}, crewTok)
   const wider = await rawStatus('/crewtak/resource-blocks', { method: 'POST', body: JSON.stringify({ title: 'Oops', icon: 'map', viewAccess: 'admins', manageAccess: 'everyone', fileTypes: ['pdf'] }) }, token)
   log('RESOURCE BLOCKS ADD + VIEW ACCESS:', made?.res?.key === 'pre-plans' && !crewKeys.includes('pre-plans') && crewOpen === 403 && wider === 400 ? 'OK' : `FAIL (${JSON.stringify(made).slice(0, 120)} ${crewKeys} ${crewOpen} ${wider})`)
-  // Hide Union Docs from the crew, then show it again.
-  const uni = (blocks?.res || []).find(b => b.key === 'union')
+  // Hide Policies from the crew, then show it again.
+  const uni = (blocks?.res || []).find(b => b.key === 'policies')
   const uniBody = { title: uni?.title, blurb: uni?.blurb, icon: uni?.icon, viewAccess: 'everyone', manageAccess: 'managers', fileTypes: uni?.fileTypes }
-  await putBlock('union', { ...uniBody, hidden: true })
+  await putBlock('policies', { ...uniBody, hidden: true })
   const crewHidden = ((await api('/crewtak/resource-blocks', {}, crewTok))?.res || []).map(b => b.key).join(',')
-  const crewUnion = await rawStatus('/crewtak/documents?category=union', {}, crewTok)
-  await putBlock('union', { ...uniBody, hidden: false })
-  log('RESOURCE BLOCKS HIDE:', !crewHidden.includes('union') && crewUnion === 403 ? 'OK' : `FAIL (${crewHidden} ${crewUnion})`)
+  const crewUnion = await rawStatus('/crewtak/documents?category=policies', {}, crewTok)
+  await putBlock('policies', { ...uniBody, hidden: false })
+  log('RESOURCE BLOCKS HIDE:', !crewHidden.includes('policies') && crewUnion === 403 ? 'OK' : `FAIL (${crewHidden} ${crewUnion})`)
   // Contacts: managers-only changes; crew still see it.
   await putBlock('contacts', { title: 'Contacts', blurb: 'Phone book: names, phone numbers and emails', icon: 'contacts', viewAccess: 'everyone', manageAccess: 'managers' })
   const crewContact = await rawStatus('/crewtak/contacts', { method: 'POST', body: JSON.stringify({ name: 'Nope', phone: '9205550100' }) }, crewTok)
@@ -879,13 +887,13 @@ const historyTour = '2026-11-07'
   await putBlock('contacts', { title: 'Contacts', blurb: 'Phone book: names, phone numbers and emails', icon: 'contacts', viewAccess: 'everyone', manageAccess: 'everyone' })
   log('RESOURCE BLOCKS CONTACTS ACCESS:', crewContact === 403 && crewContacts?.canManage === false && (crewContacts?.res || []).length === 2 ? 'OK' : `FAIL (${crewContact} ${crewContacts?.canManage})`)
   // Reorder and put back; built-in blocks can't be deleted; the empty added one can.
-  const order = await api('/crewtak/resource-blocks/order', { method: 'POST', body: JSON.stringify({ keys: ['pre-plans', 'contacts', 'policies', 'union', 'crash-charts'] }) }, token)
+  const order = await api('/crewtak/resource-blocks/order', { method: 'POST', body: JSON.stringify({ keys: ['pre-plans', 'contacts', 'policies', 'crash-charts'] }) }, token)
   const reordered = ((await api('/crewtak/resource-blocks', {}, token))?.res || []).map(b => b.key).join(',')
-  await api('/crewtak/resource-blocks/order', { method: 'POST', body: JSON.stringify({ keys: ['contacts', 'policies', 'union', 'crash-charts', 'pre-plans'] }) }, token)
+  await api('/crewtak/resource-blocks/order', { method: 'POST', body: JSON.stringify({ keys: ['contacts', 'policies', 'crash-charts', 'pre-plans'] }) }, token)
   const delBuiltin = await rawStatus('/crewtak/resource-blocks/policies', { method: 'DELETE' }, token)
   const delMade = await api('/crewtak/resource-blocks/pre-plans', { method: 'DELETE' }, token)
   const after = ((await api('/crewtak/resource-blocks', {}, token))?.res || []).map(b => b.key).join(',')
-  log('RESOURCE BLOCKS ORDER + DELETE:', order?.res && reordered.startsWith('pre-plans,contacts') && delBuiltin === 400 && delMade?.res === 'pre-plans' && after === 'contacts,policies,union,crash-charts' ? 'OK' : `FAIL (${reordered} ${delBuiltin} ${JSON.stringify(delMade)} ${after})`)
+  log('RESOURCE BLOCKS ORDER + DELETE:', order?.res && reordered.startsWith('pre-plans,contacts') && delBuiltin === 400 && delMade?.res === 'pre-plans' && after === 'contacts,policies,crash-charts' ? 'OK' : `FAIL (${reordered} ${delBuiltin} ${JSON.stringify(delMade)} ${after})`)
   // Passwords & PINs blocks (added 2 Dec 2026): the type is picked when the
   // block is added; the list never carries the passwords; showing one is
   // logged; only one phone book; a block must be empty to delete.
@@ -1140,8 +1148,8 @@ try {
   await page.goto(`${BASE}/resources`)
   await page.waitForTimeout(2000)
   const pol = await page.getByTestId('resources-policies').innerText().catch(() => '')
-  const uni = await page.getByTestId('resources-union').innerText().catch(() => '')
-  log('RESOURCES DOCUMENT BLOCKS:', /Policies/.test(pol) && /2 documents/.test(pol) && /Union Docs/.test(uni) && /1 document\b/.test(uni) ? 'OK' : `FAIL (${JSON.stringify(pol)} ${JSON.stringify(uni)})`)
+  const uni = await page.getByTestId('resources-union').count()
+  log('RESOURCES DOCUMENT BLOCKS:', /Policies/.test(pol) && /2 documents/.test(pol) && uni === 0 ? 'OK' : `FAIL (${JSON.stringify(pol)} ${JSON.stringify(uni)})`)
   await page.getByTestId('resources-policies').click()
   await page.waitForTimeout(1500)
   log('RESOURCES -> POLICIES:', new URL(page.url()).pathname === '/resources/policies' ? 'OK' : `FAIL (${page.url()})`)
@@ -1174,8 +1182,6 @@ try {
   await page.getByTestId('document-confirm-delete').click()
   await page.waitForTimeout(1500)
   log('POLICIES DELETED THROUGH PAGE:', (await drows.filter({ hasText: 'Bloodborne' }).count()) === 0 ? 'OK' : 'FAIL')
-  await shot('11m-union-docs', '/resources/union', { wait: 1500 })
-  log('UNION DOCS PAGE:', (await page.locator('[data-testid^=document-row-]').count()) === 1 ? 'OK' : 'FAIL')
 } catch (e) {
   log('DOCUMENTS page flow failed:', e.message)
 }
@@ -1191,7 +1197,7 @@ try {
   log('RESOURCES GEAR -> SETTINGS:', new URL(page.url()).pathname === '/resources/settings' ? 'OK' : `FAIL (${page.url()})`)
   await shot('11m2-resource-settings', null, { wait: 500 })
   const brows = page.locator('[data-testid^=block-row-]')
-  log('MODULE SETTINGS LIST:', (await brows.count()) === 5 ? 'OK' : `FAIL (${await brows.count()})`)
+  log('MODULE SETTINGS LIST:', (await brows.count()) === 4 ? 'OK' : `FAIL (${await brows.count()})`)
   // Add a block: admins-only uploads, PDF only.
   await page.getByTestId('block-add').click()
   await page.waitForTimeout(300)
@@ -1212,29 +1218,29 @@ try {
   await bform.getByRole('button', { name: /^add block$/i }).click()
   await page.waitForTimeout(1500)
   const sop = await page.getByTestId('block-row-sop-binders').innerText().catch(() => '')
-  log('MODULE SETTINGS ADD BLOCK:', (await brows.count()) === 6 && /Manage: Admins only/.test(sop) && /PDF/.test(sop) && !/Word/.test(sop) ? 'OK' : `FAIL (${await brows.count()} ${JSON.stringify(sop)})`)
+  log('MODULE SETTINGS ADD BLOCK:', (await brows.count()) === 5 && /Manage: Admins only/.test(sop) && /PDF/.test(sop) && !/Word/.test(sop) ? 'OK' : `FAIL (${await brows.count()} ${JSON.stringify(sop)})`)
   await page.getByRole('button', { name: 'Move SOP Binders up' }).click()
   await page.waitForTimeout(1500)
   const order = await brows.evaluateAll(els => els.map(e => e.dataset.testid))
-  log('MODULE SETTINGS REORDER:', order[4] === 'block-row-sop-binders' ? 'OK' : `FAIL (${order})`)
-  // Hide Union Docs.
-  await page.getByRole('button', { name: 'Edit Union Docs' }).click()
+  log('MODULE SETTINGS REORDER:', order[3] === 'block-row-sop-binders' ? 'OK' : `FAIL (${order})`)
+  // Hide Policies.
+  await page.getByRole('button', { name: 'Edit Policies' }).click()
   await page.waitForTimeout(300)
   await page.getByTestId('block-form').getByTestId('block-hidden').click()
   await page.getByTestId('block-form').getByRole('button', { name: /^save$/i }).click()
   await page.waitForTimeout(1500)
-  log('MODULE SETTINGS HIDE:', /Hidden/.test(await page.getByTestId('block-row-union').innerText().catch(() => '')) ? 'OK' : 'FAIL')
+  log('MODULE SETTINGS HIDE:', /Hidden/.test(await page.getByTestId('block-row-policies').innerText().catch(() => '')) ? 'OK' : 'FAIL')
   await shot('11m4-resource-settings-after', null, { wait: 300 })
   await page.goto(`${BASE}/resources`)
   await page.waitForTimeout(2000)
-  const hubUnion = await page.getByTestId('resources-union').count()
+  const hubUnion = await page.getByTestId('resources-policies').count()
   const hubSop = await page.getByTestId('resources-sop-binders').innerText().catch(() => '')
   log('RESOURCES HUB AFTER SETTINGS:', hubUnion === 0 && /SOP Binders/.test(hubSop) && /0 documents/.test(hubSop) ? 'OK' : `FAIL (${hubUnion} ${JSON.stringify(hubSop)})`)
   await shot('11m5-resources-after-settings', null, { wait: 300 })
-  // Put things back: show Union Docs, delete the new block (two taps).
+  // Put things back: show Policies, delete the new block (two taps).
   await page.goto(`${BASE}/resources/settings`)
   await page.waitForTimeout(2000)
-  await page.getByRole('button', { name: 'Edit Union Docs' }).click()
+  await page.getByRole('button', { name: 'Edit Policies' }).click()
   await page.waitForTimeout(300)
   await page.getByTestId('block-form').getByTestId('block-hidden').click()
   await page.getByTestId('block-form').getByRole('button', { name: /^save$/i }).click()
@@ -1245,7 +1251,7 @@ try {
   await page.waitForTimeout(300)
   await page.getByTestId('block-confirm-delete').click()
   await page.waitForTimeout(1500)
-  log('MODULE SETTINGS DELETE BLOCK:', (await brows.count()) === 5 && !/Hidden/.test(await page.getByTestId('block-row-union').innerText().catch(() => 'Hidden')) ? 'OK' : `FAIL (${await brows.count()})`)
+  log('MODULE SETTINGS DELETE BLOCK:', (await brows.count()) === 4 && !/Hidden/.test(await page.getByTestId('block-row-policies').innerText().catch(() => 'Hidden')) ? 'OK' : `FAIL (${await brows.count()})`)
   await shot('11m6-crash-charts', '/resources/crash-charts', { wait: 1500 })
   log('CRASH CHARTS PAGE:', (await page.locator('[data-testid^=document-row-]').count()) === 2 ? 'OK' : 'FAIL')
 } catch (e) {
@@ -1441,6 +1447,38 @@ try {
   await page.waitForTimeout(1500)
   const notMember = await page.getByTestId('union-not-member').count()
   log('IAFF UNION HIDDEN FOR NON-MEMBER:', unionLink === 0 && notMember === 1 ? 'OK' : `FAIL (${unionLink} ${notMember})`)
+  // Old Union Docs links land in the module, still members only.
+  await page.goto(`${BASE}/resources/union`)
+  await page.waitForTimeout(1500)
+  const docsBlocked = (await page.getByTestId('union-not-member').count()) === 1 && (await page.getByTestId('documents-list').count()) === 0
+  log('UNION DOCS HIDDEN FOR NON-MEMBER:', new URL(page.url()).pathname === '/union/docs' && docsBlocked ? 'OK' : `FAIL (${page.url()})`)
+  // A union member (smokeshift, role Crew) opens Union Docs from the module.
+  const uctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, timezoneId: 'America/Chicago', locale: 'en-US' })
+  try {
+    const up = await uctx.newPage()
+    await up.goto(`${BASE}/login`)
+    await up.waitForTimeout(1500)
+    await up.getByPlaceholder(/username/i).fill('smokeshift')
+    await up.getByPlaceholder(/password/i).fill('shift-pass-1')
+    await up.getByRole('button', { name: /sign in/i }).click()
+    await up.waitForURL(u => !u.pathname.startsWith('/login'), { timeout: 20000 })
+    await up.waitForTimeout(2000)
+    await up.goto(`${BASE}/union`)
+    await up.waitForTimeout(2000)
+    const row = await up.getByTestId('union-docs').innerText().catch(() => '')
+    await up.screenshot({ path: `${OUT}/23-union.png` })
+    log('IAFF UNION -> UNION DOCS BLOCK:', /Union Docs/.test(row) && /1 document\b/.test(row) ? 'OK' : `FAIL (${JSON.stringify(row)})`)
+    await up.getByTestId('union-docs').click()
+    await up.waitForTimeout(2000)
+    await up.screenshot({ path: `${OUT}/23b-union-docs.png` })
+    log('UNION DOCS PAGE:', new URL(up.url()).pathname === '/union/docs' && (await up.locator('[data-testid^=document-row-]').count()) === 1 && (await up.getByTestId('document-upload').count()) === 0 ? 'OK' : `FAIL (${up.url()})`)
+    await up.goto(`${BASE}/resources`)
+    await up.waitForTimeout(2000)
+    log('UNION DOCS GONE FROM RESOURCES:', (await up.getByTestId('resources-policies').count()) === 1 && (await up.getByTestId('resources-union').count()) === 0 ? 'OK' : 'FAIL')
+  } catch (e) {
+    log('UNION member page flow failed:', e.message)
+  }
+  await uctx.close()
   // Crew Users shows the box.
   await page.goto(`${BASE}/settings/subaccounts`)
   await page.waitForTimeout(2000)

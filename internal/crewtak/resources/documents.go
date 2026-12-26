@@ -4,7 +4,8 @@ package resources
 // any block added in Module Settings). Who can view and who can upload,
 // rename, replace and delete is set per block (blocks.go); the starting
 // blocks let the whole crew view and admins and managers (and the original
-// account) manage. Replacing a file keeps the older versions as history.
+// account) manage. Union Docs is for union members only and shows in the IAFF
+// Union module. Replacing a file keeps the older versions as history.
 //
 // Files live in the normal upload storage (on disk next to the SQLite
 // database by default); the database only holds titles and file details.
@@ -502,7 +503,7 @@ func (h *DocumentsHandler) serveFile(c *gin.Context) {
 		return
 	}
 	if !validDocLink(h.secret, vid, c.Query("exp"), c.Query("sig"), h.now()) {
-		c.JSON(403, gin.H{"error": "This link has expired. Open the document again from Resources."})
+		c.JSON(403, gin.H{"error": "This link has expired. Go back and open the document again."})
 		return
 	}
 	db := h.db.WithContext(c)

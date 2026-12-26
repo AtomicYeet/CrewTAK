@@ -6,6 +6,7 @@ package resources
 // type (document library, passwords & PINs, or the one phone book), rename,
 // reorder, hide, delete any block once it's empty, and set per block who can
 // view it and who can change what's in it. Rules are in block_rules.go.
+// Union Docs is stored as a block too, but belongs to the IAFF Union module.
 
 import (
 	"errors"
@@ -54,7 +55,8 @@ type ResourceModule struct {
 func (ResourceModule) TableName() string { return "crewtak_resource_modules" }
 
 func (b ResourceBlock) access(rank int) (canView, canManage bool) {
-	return blockAccess(b.ViewAccess, b.ManageAccess, b.Hidden, rank)
+	// Hiding is about the Resources hub, which Union Docs isn't on.
+	return blockAccess(b.ViewAccess, b.ManageAccess, b.Hidden && !unionOnly(b.Key), rank)
 }
 
 // ensureBlocks gives a crew its starting blocks the first time Resources is
@@ -100,6 +102,22 @@ func loadBlocks(db *gorm.DB, circleID int) ([]ResourceBlock, error) {
 	return list, err
 }
 
+// loadHubBlocks: the blocks that belong to the Resources module (Union Docs
+// is in the IAFF Union module).
+func loadHubBlocks(db *gorm.DB, circleID int) ([]ResourceBlock, error) {
+	all, err := loadBlocks(db, circleID)
+	if err != nil {
+		return nil, err
+	}
+	hub := make([]ResourceBlock, 0, len(all))
+	for _, b := range all {
+		if !unionOnly(b.Key) {
+			hub = append(hub, b)
+		}
+	}
+	return hub, nil
+}
+
 var errNoBlock = errors.New("Unknown Resources block")
 
 func findBlock(db *gorm.DB, circleID int, key string) (*ResourceBlock, error) {
@@ -132,6 +150,14 @@ func userRank(db *gorm.DB, user *uModel.UserDetails) int {
 	return rankForRole(role, false)
 }
 
+// isUnionMember reads the "Union member" box fresh, so unticking someone
+// takes effect right away.
+func isUnionMember(db *gorm.DB, userID int) (bool, error) {
+	var n int64
+	err := db.Table("users").Where("id = ? AND union_member = ?", userID, true).Count(&n).Error
+	return n > 0, err
+}
+
 func accessWho(level string) string {
 	switch level {
 	case AccessAdmins:
@@ -158,6 +184,17 @@ func blockFor(c *gin.Context, db *gorm.DB, user *uModel.UserDetails, key, kind s
 	if block.Kind != kind {
 		c.JSON(400, gin.H{"error": errNoBlock.Error()})
 		return nil, false
+	}
+	if unionOnly(block.Key) {
+		member, err := isUnionMember(db, user.ID)
+		if err != nil {
+			c.JSON(500, gin.H{"error": "Error loading documents"})
+			return nil, false
+		}
+		if !member {
+			c.JSON(403, gin.H{"error": fmt.Sprintf("Only union members can open %s", block.Title)})
+			return nil, false
+		}
 	}
 	canView, canManage := block.access(userRank(db, user))
 	if !canView {
@@ -287,7 +324,7 @@ func (h *BlocksHandler) listBlocks(c *gin.Context) {
 		return
 	}
 	db := h.db.WithContext(c)
-	blocks, err := loadBlocks(db, user.CircleID)
+	blocks, err := loadHubBlocks(db, user.CircleID)
 	if err != nil {
 		c.JSON(500, gin.H{"error": "Error loading Resources"})
 		return
@@ -403,7 +440,7 @@ func (h *BlocksHandler) updateBlock(c *gin.Context) {
 		return
 	}
 	block, err := findBlock(db, user.CircleID, c.Param("key"))
-	if err != nil {
+	if err != nil || unionOnly(block.Key) {
 		c.JSON(404, gin.H{"error": "That block is gone"})
 		return
 	}
@@ -441,7 +478,7 @@ func (h *BlocksHandler) reorderBlocks(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "Invalid request"})
 		return
 	}
-	blocks, err := loadBlocks(db, user.CircleID)
+	blocks, err := loadHubBlocks(db, user.CircleID)
 	if err != nil {
 		c.JSON(500, gin.H{"error": "Error loading Resources"})
 		return
@@ -485,7 +522,7 @@ func (h *BlocksHandler) deleteBlock(c *gin.Context) {
 		return
 	}
 	block, err := findBlock(db, user.CircleID, c.Param("key"))
-	if err != nil {
+	if err != nil || unionOnly(block.Key) {
 		c.JSON(404, gin.H{"error": "That block is already gone"})
 		return
 	}

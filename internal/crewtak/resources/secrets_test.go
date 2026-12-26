@@ -157,7 +157,7 @@ func TestOnePhoneBookAndNoReseed(t *testing.T) {
 		t.Fatalf("bad kind: want 400 got %d", w.Code)
 	}
 	// Delete every (empty) starting block: they don't come back.
-	for _, k := range []string{"contacts", "policies", "union", "crash-charts"} {
+	for _, k := range []string{"contacts", "policies", "crash-charts"} {
 		if w, _ := e.do(httptest.NewRequest(http.MethodDelete, "/api/v1/crewtak/resource-blocks/"+k, nil), adminID); w.Code != 200 {
 			t.Fatalf("delete %s: %d %s", k, w.Code, w.Body.String())
 		}

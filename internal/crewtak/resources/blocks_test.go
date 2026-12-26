@@ -117,17 +117,17 @@ var pngBytes = append([]byte("\x89PNG\r\n\x1a\n"), []byte("chart")...)
 func TestBlocksStartWithCrashCharts(t *testing.T) {
 	e := newBlockTestEnv(t)
 	crew := e.blocks(crewID)
-	if crew.keys() != "contacts,policies,union,crash-charts" || crew.CanEditSettings {
+	if crew.keys() != "contacts,policies,crash-charts" || crew.CanEditSettings {
 		t.Fatalf("crew blocks: %s edit=%v", crew.keys(), crew.CanEditSettings)
 	}
-	crash := crew.Res[3]
+	crash := crew.Res[2]
 	if crash.Title != "Crash Charts" || strings.Join(crash.FileTypes, ",") != "pdf,image" || crash.CanManage || crash.Count == nil || *crash.Count != 0 {
 		t.Fatalf("crash charts: %+v", crash)
 	}
 	if !crew.Res[0].CanManage {
 		t.Fatal("crew should still manage contacts by default")
 	}
-	if mgr := e.blocks(managerID); !mgr.CanEditSettings || !mgr.Res[3].CanManage {
+	if mgr := e.blocks(managerID); !mgr.CanEditSettings || !mgr.Res[2].CanManage {
 		t.Fatalf("manager: %+v", mgr)
 	}
 	// Seeded once only.
@@ -180,10 +180,10 @@ func TestPerBlockAccess(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"key":"pre-plans"`) {
 		t.Fatalf("create: %d %s", w.Code, w.Body.String())
 	}
-	if got := e.blocks(crewID).keys(); got != "contacts,policies,union,crash-charts" {
+	if got := e.blocks(crewID).keys(); got != "contacts,policies,crash-charts" {
 		t.Fatalf("crew should not see pre-plans: %s", got)
 	}
-	if got := e.blocks(managerID).keys(); got != "contacts,policies,union,crash-charts,pre-plans" {
+	if got := e.blocks(managerID).keys(); got != "contacts,policies,crash-charts,pre-plans" {
 		t.Fatalf("manager blocks: %s", got)
 	}
 	if w, _ := e.do(httptest.NewRequest(http.MethodGet, "/api/v1/crewtak/documents?category=pre-plans", nil), crewID); w.Code != 403 {
@@ -204,20 +204,20 @@ func TestPerBlockAccess(t *testing.T) {
 		t.Fatalf("png now refused in policies: want 400 got %d", w.Code)
 	}
 
-	// Hide Union Docs: gone for crew, still there for managers.
-	uni := withTitle(settings("everyone", "managers", "pdf"), "Union Docs", "handshake", true)
-	if w, _ := e.do(jsonRequest(http.MethodPut, "/api/v1/crewtak/resource-blocks/union", uni), managerID); w.Code != 200 {
-		t.Fatalf("hide union: %d", w.Code)
+	// Hide Policies: gone for crew, still there for managers.
+	pol = withTitle(settings("everyone", "managers", "pdf"), "Policies", "gavel", true)
+	if w, _ := e.do(jsonRequest(http.MethodPut, "/api/v1/crewtak/resource-blocks/policies", pol), managerID); w.Code != 200 {
+		t.Fatalf("hide policies: %d", w.Code)
 	}
-	if got := e.blocks(crewID).keys(); got != "contacts,policies,crash-charts" {
+	if got := e.blocks(crewID).keys(); got != "contacts,crash-charts" {
 		t.Fatalf("crew after hide: %s", got)
 	}
-	if w, _ := e.do(httptest.NewRequest(http.MethodGet, "/api/v1/crewtak/documents?category=union", nil), crewID); w.Code != 403 {
+	if w, _ := e.do(httptest.NewRequest(http.MethodGet, "/api/v1/crewtak/documents?category=policies", nil), crewID); w.Code != 403 {
 		t.Fatalf("crew open hidden: want 403 got %d", w.Code)
 	}
 	mgr := e.blocks(managerID)
-	if mgr.Res[2].Key != "union" || !mgr.Res[2].Hidden || !mgr.Res[2].CanView {
-		t.Fatalf("manager sees hidden union: %+v", mgr.Res[2])
+	if mgr.Res[1].Key != "policies" || !mgr.Res[1].Hidden || !mgr.Res[1].CanView {
+		t.Fatalf("manager sees hidden policies: %+v", mgr.Res[1])
 	}
 
 	// Contacts: managers only to change, then admins only to see.
@@ -244,14 +244,14 @@ func TestPerBlockAccess(t *testing.T) {
 
 func TestReorderAndDeleteBlocks(t *testing.T) {
 	e := newBlockTestEnv(t)
-	order := map[string][]string{"keys": {"crash-charts", "contacts", "union", "policies"}}
+	order := map[string][]string{"keys": {"crash-charts", "contacts", "policies"}}
 	if w, _ := e.do(jsonRequest(http.MethodPost, "/api/v1/crewtak/resource-blocks/order", order), managerID); w.Code != 200 {
 		t.Fatalf("reorder: %d %s", w.Code, w.Body.String())
 	}
-	if got := e.blocks(crewID).keys(); got != "crash-charts,contacts,union,policies" {
+	if got := e.blocks(crewID).keys(); got != "crash-charts,contacts,policies" {
 		t.Fatalf("order: %s", got)
 	}
-	short := map[string][]string{"keys": {"contacts", "union"}}
+	short := map[string][]string{"keys": {"contacts", "policies"}}
 	if w, _ := e.do(jsonRequest(http.MethodPost, "/api/v1/crewtak/resource-blocks/order", short), managerID); w.Code != 400 {
 		t.Fatalf("partial order: want 400 got %d", w.Code)
 	}
@@ -286,10 +286,84 @@ func TestReorderAndDeleteBlocks(t *testing.T) {
 	if w, _ := e.do(httptest.NewRequest(http.MethodDelete, "/api/v1/crewtak/resource-blocks/crash-charts", nil), managerID); w.Code != 200 {
 		t.Fatalf("delete empty block: %d %s", w.Code, w.Body.String())
 	}
-	if got := e.blocks(adminID).keys(); got != "contacts,union" {
+	if got := e.blocks(adminID).keys(); got != "contacts" {
 		t.Fatalf("after delete: %s", got)
 	}
 	if w, _ := e.do(httptest.NewRequest(http.MethodGet, "/api/v1/crewtak/documents?category=crash-charts", nil), adminID); w.Code != 400 {
 		t.Fatalf("deleted block docs: want 400 got %d", w.Code)
+	}
+}
+
+// Union Docs is in the IAFF Union module: union members only, whatever their
+// role, and not part of Resources or its Module Settings.
+func TestUnionDocsOnlyForUnionMembers(t *testing.T) {
+	e := newBlockTestEnv(t)
+	const docs = "/api/v1/crewtak/documents"
+	const blocks = "/api/v1/crewtak/resource-blocks"
+	get := func(user int) *httptest.ResponseRecorder {
+		w, _ := e.do(httptest.NewRequest(http.MethodGet, docs+"?category=union", nil), user)
+		return w
+	}
+	upload := func(user int) *httptest.ResponseRecorder {
+		w, _ := e.do(uploadRequest(t, docs, map[string]string{"category": "union"}, "CBA.pdf", []byte("%PDF-1.4 x")), user)
+		return w
+	}
+	// alex is an admin but not ticked as a union member.
+	for _, w := range []*httptest.ResponseRecorder{get(adminID), upload(adminID)} {
+		if w.Code != 403 || !strings.Contains(w.Body.String(), "Only union members") {
+			t.Fatalf("non-member admin: %d %s", w.Code, w.Body.String())
+		}
+	}
+	// Members view; managers who are members also upload.
+	if w := upload(crewID); w.Code != 403 {
+		t.Fatalf("crew member upload: want 403 got %d", w.Code)
+	}
+	w := upload(managerID)
+	var up struct {
+		Res struct {
+			ID int `json:"id"`
+		} `json:"res"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &up)
+	if w.Code != 200 || up.Res.ID == 0 {
+		t.Fatalf("manager member upload: %d %s", w.Code, w.Body.String())
+	}
+	if l := e.list("union", crewID); len(l.Res) != 1 || l.CanManage {
+		t.Fatalf("member list: %+v", l)
+	}
+	one := docs + "/" + strconv.Itoa(up.Res.ID)
+	if w, _ := e.do(httptest.NewRequest(http.MethodDelete, one, nil), adminID); w.Code != 403 {
+		t.Fatalf("non-member admin delete: want 403 got %d", w.Code)
+	}
+	if w, _ := e.do(jsonRequest(http.MethodPut, one, map[string]string{"title": "x"}), adminID); w.Code != 403 {
+		t.Fatalf("non-member admin rename: want 403 got %d", w.Code)
+	}
+	// Unticking takes effect right away, and ticking lets the admin in.
+	e.db.Model(&testUserRow{}).Where("id = ?", crewID).Update("union_member", false)
+	e.db.Model(&testUserRow{}).Where("id = ?", adminID).Update("union_member", true)
+	if a, b := get(crewID).Code, get(adminID).Code; a != 403 || b != 200 {
+		t.Fatalf("after changing members: %d %d", a, b)
+	}
+
+	// Not in Resources, and its settings can't be changed from there.
+	if got := e.blocks(managerID).keys(); strings.Contains(got, "union") {
+		t.Fatalf("resources still lists union: %s", got)
+	}
+	body := withTitle(settings("everyone", "everyone", "pdf"), "Union Docs", "handshake", false)
+	if w, _ := e.do(jsonRequest(http.MethodPut, blocks+"/union", body), adminID); w.Code != 404 {
+		t.Fatalf("update union: want 404 got %d", w.Code)
+	}
+	if w, _ := e.do(httptest.NewRequest(http.MethodDelete, blocks+"/union", nil), adminID); w.Code != 404 {
+		t.Fatalf("delete union: want 404 got %d", w.Code)
+	}
+	// A new Resources block called "Union" gets an address of its own.
+	w, _ = e.do(jsonRequest(http.MethodPost, blocks, withTitle(body, "Union", "folder", false)), adminID)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"key":"union-2"`) {
+		t.Fatalf("new block named Union: %d %s", w.Code, w.Body.String())
+	}
+	// If it was hidden back when it was on the hub, members still see it.
+	e.db.Model(&ResourceBlock{}).Where("block_key = ?", "union").Update("hidden", true)
+	if w := get(adminID); w.Code != 200 {
+		t.Fatalf("hidden earlier: want 200 got %d", w.Code)
 	}
 }

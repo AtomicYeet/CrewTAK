@@ -239,8 +239,14 @@ func normalizeBlock(f blockFields, kind string) (blockFields, error) {
 	return out, nil
 }
 
-// Keys that can't be used for a new block: they're pages of their own.
-var reservedBlockKeys = map[string]bool{"settings": true, "contacts": true, "new": true}
+// unionOnly: Union Docs lives in the IAFF Union module, not on the Resources
+// hub. Only union members (Settings → Crew Users) can open it, whatever their
+// crew role, and it isn't in Resources → Module Settings.
+func unionOnly(key string) bool { return key == CategoryUnion }
+
+// Keys that can't be used for a new block: they're pages of their own, or
+// (union) belong to the IAFF Union module.
+var reservedBlockKeys = map[string]bool{"settings": true, "contacts": true, "new": true, CategoryUnion: true}
 
 // blockKeyFor makes the address of a new block from its name
 // ("Crash Charts" → "crash-charts"), unique among `taken`.
@@ -289,8 +295,9 @@ type defaultBlock struct {
 
 // defaultBlocks: the three blocks that existed before Module Settings (same
 // access as before: anyone edits Contacts, admins + managers manage the
-// document libraries) plus Crash Charts (PDFs and pictures). Any of them can
-// be deleted once empty, like blocks added later.
+// document libraries) plus Crash Charts (PDFs and pictures). They can be
+// deleted once empty, like blocks added later, except Union Docs, which shows
+// in the IAFF Union module instead (see unionOnly).
 var defaultBlocks = []defaultBlock{
 	{contactsBlockKey, KindContacts, "Contacts", "Phone book: names, phone numbers and emails", "contacts",
 		AccessEveryone, AccessEveryone, nil},
