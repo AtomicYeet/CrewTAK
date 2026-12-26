@@ -955,7 +955,41 @@ await shot('11c-schedule', '/schedule')
     log('SCHEDULE FORCE LIST UI flow failed:', e.message)
   }
 }
-await shot('11d-live-map', '/map')
+// Live Map traffic cameras (added 26 Dec 2026). CI has no 511WI key, so the
+// page says so; then a made-up camera list checks the pins, list and dialog.
+{
+  const res = await api('/crewtak/roads/cameras', {}, token)
+  log('CAMERAS API WITHOUT KEY:', res?.configured === false && Array.isArray(res?.res) ? 'OK' : `FAIL (${JSON.stringify(res)})`)
+  const anon = await fetch(`${BASE}/api/v1/crewtak/roads/cameras`)
+  log('CAMERAS API NEEDS LOGIN:', anon.status === 401 ? 'OK' : `FAIL (${anon.status})`)
+  await shot('11d-live-map', '/map')
+  const note = await page.getByTestId('camera-note').innerText().catch(() => '')
+  log('LIVE MAP NOT SET UP NOTE:', /CREWTAK_511_KEY/.test(note) ? 'OK' : `FAIL (${JSON.stringify(note)})`)
+  const view = id => ({ id, description: '', videoUrl: `https://cameras.invalid/${id}.m3u8`, pageUrl: `https://511wi.gov/map/Cctv/${id}` })
+  const fake = {
+    configured: true, radiusMiles: 15, stale: false,
+    res: [
+      { id: 1, roadway: 'I-41', direction: 'Unknown', location: 'Smoke Camera One', latitude: 44.2994, longitude: -88.4465, miles: 4.6, views: [view(11), view(12)] },
+      { id: 2, roadway: 'WIS 441', direction: 'Unknown', location: 'Smoke Camera Two', latitude: 44.24, longitude: -88.37, miles: 7.5, views: [view(21)] },
+    ],
+  }
+  await page.route('**/crewtak/roads/cameras', r => r.fulfill({ json: fake }))
+  try {
+    await shot('11d2-live-map-cameras', '/map')
+    const pins = await page.locator('.leaflet-marker-icon[title^="Smoke Camera"]').count()
+    const rows = await page.locator('[data-testid^=camera-row-]').count()
+    log('LIVE MAP CAMERAS:', pins === 2 && rows === 2 ? 'OK' : `FAIL (${pins} pins, ${rows} rows)`)
+    const credit = await page.getByTestId('wisdot-credit').first().innerText().catch(() => '')
+    log('LIVE MAP WISDOT CREDIT:', /WisDOT/.test(credit) && /©/.test(credit) ? 'OK' : `FAIL (${JSON.stringify(credit)})`)
+    await page.getByTestId('camera-row-1').click()
+    await page.getByTestId('camera-dialog').waitFor({ timeout: 5000 })
+    const views = await page.getByTestId('camera-dialog').getByRole('button', { name: /^View \d$/ }).count()
+    log('LIVE MAP CAMERA DIALOG:', views === 2 ? 'OK' : `FAIL (${views} views)`)
+  } catch (e) {
+    log('LIVE MAP CAMERAS flow failed:', e.message)
+  }
+  await page.unroute('**/crewtak/roads/cameras')
+}
 await shot('11e-extinguishers', '/extinguishers')
 // Pass-On Log (placeholder) and Resources → Contacts (added 22 Nov 2026).
 await shot('11f-pass-on', '/pass-on')

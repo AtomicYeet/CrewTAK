@@ -22,6 +22,7 @@ import (
 	"donetick.com/core/internal/circle"
 	cRepo "donetick.com/core/internal/circle/repo"
 	crewresources "donetick.com/core/internal/crewtak/resources"
+	crewroads "donetick.com/core/internal/crewtak/roads"
 	crewschedule "donetick.com/core/internal/crewtak/schedule"
 	shiftinfo "donetick.com/core/internal/crewtak/shiftinfo"
 	crewshopping "donetick.com/core/internal/crewtak/shopping"
@@ -181,6 +182,7 @@ func main() {
 		fx.Provide(func(db *gorm.DB, store storage.Storage, cfg *config.Config) *crewresources.DocumentsHandler {
 			return crewresources.NewDocumentsHandler(db, store, cfg)
 		}),
+		fx.Provide(crewroads.NewHandler),
 		fx.Provide(crewschedule.NewHandler),
 		fx.Provide(crewshopping.NewHandler),
 		fx.Provide(crewweather.NewHandler),
@@ -258,6 +260,7 @@ func main() {
 			crewresources.DocumentRoutes,
 			crewresources.BlockRoutes,
 			crewresources.SecretRoutes,
+			crewroads.Routes,
 			crewschedule.Routes,
 			crewshopping.Routes,
 			shiftinfo.StartPhoneSwaps,
