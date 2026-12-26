@@ -1,0 +1,17 @@
+URL: http://localhost:2021/map
+
+Live Map
+WIP
+KATW
++
+−
+ Leaflet | © OpenStreetMap contributors
+
+Smoke Camera One
+
+4.6 mi
+
+Smoke Camera Two
+
+7.5 mi
+Traffic cameras: WisDOT / 511WI. © Wisconsin Department of Transportation. 511wi.gov

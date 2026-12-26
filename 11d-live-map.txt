@@ -1,0 +1,12 @@
+URL: http://localhost:2021/map
+
+Live Map
+WIP
+
+Traffic cameras aren’t set up yet. An admin can add the 511WI key in Settings → API Keys, with 511wi.gov as the domain.
+
+KATW
++
+−
+ Leaflet | © OpenStreetMap contributors
+Traffic cameras: WisDOT / 511WI. © Wisconsin Department of Transportation. 511wi.gov

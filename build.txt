@@ -1,0 +1,31 @@
+[2mdist/[22m[2massets/[22m[36mImageCache-hTDkkKhq.js                 [39m[1m[2m    3.19 kB[22m[1m[22m[2m │ gzip:   1.40 kB[22m
+[2mdist/[22m[2massets/[22m[36mweb-Bxf88VKs.js                        [39m[1m[2m    3.49 kB[22m[1m[22m[2m │ gzip:   1.13 kB[22m
+[2mdist/[22m[2massets/[22m[36mworkbox-window.prod.es5-BqEJf4Xk.js    [39m[1m[2m    5.71 kB[22m[1m[22m[2m │ gzip:   2.34 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-CwBXJvfL.js                      [39m[1m[2m    6.02 kB[22m[1m[22m[2m │ gzip:   2.05 kB[22m
+[2mdist/[22m[2massets/[22m[36mFeedbackService-B_bC19Oy.js            [39m[1m[2m    6.06 kB[22m[1m[22m[2m │ gzip:   2.87 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-B0xmmS6y.js                      [39m[1m[2m    7.89 kB[22m[1m[22m[2m │ gzip:   3.93 kB[22m
+[2mdist/[22m[2massets/[22m[36mweb-Cmv44T8n.js                        [39m[1m[2m    9.11 kB[22m[1m[22m[2m │ gzip:   1.27 kB[22m
+[2mdist/[22m[2massets/[22m[36mCapacitorListener-C0vv0qVv.js          [39m[1m[2m    9.14 kB[22m[1m[22m[2m │ gzip:   3.39 kB[22m
+[2mdist/[22m[2massets/[22m[36mweb-CbC4T2UD.js                        [39m[1m[2m   10.07 kB[22m[1m[22m[2m │ gzip:   2.09 kB[22m
+[2mdist/[22m[2massets/[22m[36mbrowser-ponyfill-ugf7RLYB.js           [39m[1m[2m   10.95 kB[22m[1m[22m[2m │ gzip:   3.80 kB[22m
+[2mdist/[22m[2massets/[22m[36mweb-B6NaQs0X.js                        [39m[1m[2m   41.77 kB[22m[1m[22m[2m │ gzip:  10.92 kB[22m
+[2mdist/[22m[2massets/[22m[36mCameraMap-BLdpm9CS.js                  [39m[1m[2m  151.52 kB[22m[1m[22m[2m │ gzip:  44.48 kB[22m
+[2mdist/[22m[2massets/[22m[36mmodule-BzKmYcJB.js                     [39m[1m[2m  245.98 kB[22m[1m[22m[2m │ gzip:  81.16 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-Btcdihr8.js                      [39m[1m[2m  285.50 kB[22m[1m[22m[2m │ gzip:  92.30 kB[22m
+[2mdist/[22m[2massets/[22m[36mhls-Cocy4Id-.js                        [39m[1m[33m  599.81 kB[39m[22m[2m │ gzip: 187.31 kB[22m
+[2mdist/[22m[2massets/[22m[36mTermsView-ImOroVJZ.js                  [39m[1m[33m  825.15 kB[39m[22m[2m │ gzip: 255.89 kB[22m
+[2mdist/[22m[2massets/[22m[36mApplication-D82krkRy.js                [39m[1m[33m2,332.58 kB[39m[22m[2m │ gzip: 669.36 kB[22m
+[33m
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
+[32m✓ built in 22.84s[39m
+
+[36mPWA v0.20.5[39m
+mode      [35mgenerateSW[39m
+precache  [32m56 entries[39m [2m(4576.63 KiB)[22m
+files generated
+  [2mdist/sw.js[22m
+  [2mdist/workbox-2fbc6a65.js[22m
+sha256:528f6090f5adfc2026c4a6d111ba587ea0f01c7aee0fe6cddf5e767e19570e4a

@@ -1,0 +1,48 @@
+URL: http://localhost:2021/garbage
+
+Regulated Garbage
+
+11:37
+
+C Shift · Day 2
+Add Regulated Garbage
+
+THIS SHIFT · DAY 1 · FRI 25 DEC
+
+Nothing arriving
+
+THIS SHIFT · DAY 2 · SAT 26 DEC
+
+Today
+
+1135
+
+Munich, Germany
+
+Arrived
+
+Two bags
+
+Garbage notice.pdf
+Mark done
+
+1139
+
+Bahamas
+
+Done
+
+Gate 5
+
+Done 1137 by Crew Test
+bahamas email.pdf
+Undo
+
+LATER SHIFTS
+
+Mon 28 Dec 1335
+
+GDL
+
+Mark done
+Mark it done when it’s handled. Otherwise it’s crossed out 4 hours after arrival. Finished shifts move to Shift History.

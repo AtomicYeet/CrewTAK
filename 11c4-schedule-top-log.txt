@@ -1,0 +1,131 @@
+URL: http://localhost:2021/schedule
+
+Schedule
+WIP
+
+The calendar, time off and OT postings are coming. For now this page has the force list (with its OT log) and the seniority list.
+
+Force list · 2026
+
+Log OT
+
+Least OT hours this year at the top. Every OT hour counts (OT, OT Forced, Hold, training). Ties go to the least senior. A, B and C crew only.
+
+Workday to fill
+Sun, Dec 27 · A shift on duty
+
+Next forced: Smoke Shift (0 h)
+
+Skips the crew on duty that day. Leave before or after the OT isn't checked yet (time off comes later), so confirm before forcing.
+
+1
+
+Smoke Shift
+
+Next up
+B Shift
+
+0 h
+
+2
+
+Smoke Force C
+
+C Shift
+
+8.5 h
+
+Forced 5 · Hold 3.5
+
+3
+
+Smoke Force A
+
+A Shift
+
+24 h
+
+OT 24
+Hide OT log
+Hide #1 log
+Load test data
+Email the new #1
+Off: nobody is emailed. Changes are still logged below.
+
+#1 Smoke Shift
+
+Starting point
+Sat, Dec 26, 11:33 AM
+
+0 h
+
+Smoke Force C
+
+OT Forced
+Wed, Feb 11 · from 07:00
+
+5 h
+
+Smoke Force C
+
+Hold
+Tue, Feb 10
+
+3.5 h
+
+Smoke Force A
+
+OT
+Thu, Jan 15 · Covering vacation
+
+24 h
+
+Seniority
+
+By hire date, earliest first. Hire dates are set on Settings → Crew Users.
+
+1
+
+Smoke Rank
+
+Captain
+
+Sep 15, 2012
+
+14 yrs 3 mo
+
+2
+
+Smoke Force A
+
+A Shift
+
+Jan 1, 2015
+
+11 yrs 11 mo
+
+3
+
+smokenoemail
+
+Ops Lead
+
+Mar 4, 2019
+
+7 yrs 9 mo
+
+4
+
+Smoke Force C
+
+C Shift
+
+Jan 1, 2020
+
+6 yrs 11 mo
+
+No hire date yet (4)
+
+Smoke Member, Smoke Role, Smoke Shift, smokeemail
+
+Set hire dates in Crew Users
