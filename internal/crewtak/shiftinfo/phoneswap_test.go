@@ -51,7 +51,7 @@ func testDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	if err := db.AutoMigrate(&Slot{}); err != nil {
+	if err := db.AutoMigrate(&Slot{}, &PhoneChange{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	return db

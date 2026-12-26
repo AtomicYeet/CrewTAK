@@ -770,6 +770,66 @@ const docUpload = async (path, fields, file, name, tok = token) => {
     log('DOCUMENTS CREW VIEW ONLY: FAIL (crew login failed)')
   }
 }
+// Regulated Garbage (added 26 Dec 2026): add, file, done / undo, checks,
+// settings admins only. One arrival is left for the page and board checks.
+const garbageIds = {}
+{
+  const H = 3600 * 1000
+  const iso = ms => new Date(Date.now() + ms).toISOString()
+  const add = events => api('/crewtak/garbage', { method: 'POST', body: JSON.stringify({ events }) }, token)
+  const crewTok = (await api('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'smokeshift', password: 'shift-pass-1' }) })).access_token
+  const made = await add([
+    { arrivalAt: iso(0), origin: ' Munich,  Germany ', note: 'Two bags' },
+    { arrivalAt: iso(50 * H), origin: 'GDL' },
+    { arrivalAt: iso(60 * 1000), origin: 'Delete Me' },
+  ])
+  ;[garbageIds.now, garbageIds.later, garbageIds.gone] = made?.ids || []
+  const bad = await add([{ arrivalAt: iso(0), origin: 'OK' }, { arrivalAt: iso(0), origin: '' }])
+  const old = await add([{ arrivalAt: iso(-60 * H), origin: 'Old' }])
+  const list = await api('/crewtak/garbage', {}, crewTok)
+  const first = (list?.res || []).find(a => a.id === garbageIds.now)
+  log('GARBAGE ADD + LIST:', first?.origin === 'Munich, Germany' && list?.res?.length === 3 && list?.doneAfterHours === 4 ? 'OK' : `FAIL (${JSON.stringify(list).slice(0, 200)})`,
+    '| bad row refused:', /^Row 2/.test(JSON.parse(JSON.stringify(bad))?.error || '') ? 'OK' : 'FAIL',
+    '| last shift refused:', /before this shift/.test(old?.error || '') ? 'OK' : 'FAIL')
+  const wrongType = await docUpload(`/crewtak/garbage/${garbageIds.now}/file`, {}, new Blob(['Subject: x']), 'email.eml')
+  const up = await docUpload(`/crewtak/garbage/${garbageIds.now}/file`, {}, SMOKE_PDF('garbage email'), 'Garbage notice.pdf', crewTok)
+  const file = (up.body?.res || []).find(a => a.id === garbageIds.now)?.file
+  const open = await fetch(`${BASE}/api/v1${file?.url}`)
+  const openText = await open.text()
+  const tampered = await fetch(`${BASE}/api/v1${(file?.url || '').replace('sig=', 'sig=0')}`)
+  log('GARBAGE FILE:', open.status === 200 && openText.includes('garbage email') && /inline/.test(open.headers.get('content-disposition') || '') ? 'OK' : `FAIL (${up.status} ${open.status})`,
+    '| email file refused:', wrongType.status === 400 ? 'OK' : `FAIL (${wrongType.status})`,
+    '| tampered link 403:', tampered.status === 403 ? 'OK' : `FAIL (${tampered.status})`)
+  const done = await api(`/crewtak/garbage/${garbageIds.now}/done`, { method: 'POST', body: '{"done":true}' }, crewTok)
+  const undone = await api(`/crewtak/garbage/${garbageIds.now}/done`, { method: 'POST', body: '{"done":false}' }, crewTok)
+  const pick = b => (b?.res || []).find(a => a.id === garbageIds.now)
+  const del = await api(`/crewtak/garbage/${garbageIds.gone}`, { method: 'DELETE' }, crewTok)
+  log('GARBAGE DONE + UNDO:', pick(done)?.tapped === true && pick(done)?.doneByName === 'Smoke Shift' && pick(undone)?.tapped === false ? 'OK' : 'FAIL',
+    '| delete:', del?.res?.length === 2 ? 'OK' : 'FAIL')
+  const crewSet = await api('/crewtak/garbage-settings', { method: 'PUT', body: '{"doneAfterHours":6}' }, crewTok)
+  const set = await api('/crewtak/garbage-settings', { method: 'PUT', body: '{"doneAfterHours":6}' }, token)
+  await api('/crewtak/garbage-settings', { method: 'PUT', body: '{"doneAfterHours":4}' }, token)
+  log('GARBAGE SETTINGS:', set?.doneAfterHours === 6 && /Only admins/.test(crewSet?.error || '') ? 'OK' : 'FAIL')
+}
+// Settings → API Keys (added 26 Dec 2026): admins only, key never sent back.
+{
+  const crewTok = (await api('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'smokeshift', password: 'shift-pass-1' }) })).access_token
+  const body = JSON.stringify({ domain: 'api.example.com', key: 'smoke_key_abcdef123456', note: 'Radar' })
+  const crewGet = await api('/crewtak/api-keys', {}, crewTok)
+  const crewAdd = await api('/crewtak/api-keys', { method: 'POST', body }, crewTok)
+  const made = await api('/crewtak/api-keys', { method: 'POST', body }, token)
+  log('API KEYS:', made?.res?.[0]?.ending === '3456' && !JSON.stringify(made).includes('smoke_key') ? 'OK' : `FAIL (${JSON.stringify(made).slice(0, 200)})`,
+    '| crew refused:', /Only admins/.test(crewGet?.error || '') && /Only admins/.test(crewAdd?.error || '') ? 'OK' : 'FAIL')
+}
+// Shift History (added 26 Dec 2026): assignments on an old shift get filled in
+// by the server within a minute or so; checked further down.
+const historyTour = '2026-11-07'
+{
+  const uid = (await api('/users/profile', {}, token))?.res?.id
+  const put = (slot, extra = { userId: uid }) => api('/crewtak/shift-info', { method: 'PUT', body: JSON.stringify({ tour: historyTour, slot, ...extra }) }, token)
+  for (const slot of ['phone.captain', 'sleep.1.2', 'sleep.2.0', 'officer', `company.5181.u${uid}`, `dinner.1.u${uid}`]) await put(slot)
+  await put('dinner.1.note', { userId: null, note: 'Chili' })
+}
 // Resources → Module Settings (added 2 Dec 2026): blocks from the server,
 // Crash Charts (PDFs + pictures), per-block view / manage / hide, add,
 // reorder, delete. Admins + managers only.
@@ -1235,6 +1295,97 @@ try {
 } catch (e) {
   log('SHOPPING page flow failed:', e.message)
 }
+// Regulated Garbage page.
+try {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`${BASE}/garbage`)
+  await page.waitForTimeout(2000)
+  await page.getByRole('button', { name: /^add regulated garbage$/i }).click()
+  const form = page.getByTestId('garbage-form')
+  await form.getByRole('button', { name: /^add event$/i }).click()
+  await page.waitForTimeout(300)
+  const err = await page.getByTestId('garbage-form-error').innerText().catch(() => '')
+  await form.getByLabel('Arrival time').fill(new Date(Date.now() + 2 * 60000).toTimeString().slice(0, 5))
+  await form.getByLabel('Flight origination').fill('Bahamas')
+  await form.getByLabel('Notes (optional)').fill('Gate 5')
+  await form.getByTestId('garbage-file-input').setInputFiles({ name: 'bahamas email.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await SMOKE_PDF('bahamas').arrayBuffer()) })
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${OUT}/25a-garbage-form.png` })
+  await form.getByRole('button', { name: /^add event$/i }).click()
+  await page.waitForTimeout(2500)
+  const line = page.locator('[data-testid^=garbage-line-]').filter({ hasText: 'Bahamas' })
+  const link = await line.getByTestId('garbage-file-link').innerText().catch(() => '')
+  log('GARBAGE PAGE FORM CHECK:', /arrival date/i.test(err) ? 'OK' : `FAIL (${err})`, '| added:', (await line.count()) === 1 ? 'OK' : 'FAIL', '| file:', /bahamas email\.pdf/.test(link) ? 'OK' : `FAIL (${link})`)
+  await line.getByTestId('garbage-done').click()
+  await page.waitForTimeout(1200)
+  const status = await line.getAttribute('data-status')
+  const deco = await line.locator('p', { hasText: 'Bahamas' }).first().evaluate(el => getComputedStyle(el).textDecorationLine)
+  await shot('25b-garbage', null, { wait: 300, fullPage: true })
+  log('GARBAGE PAGE DONE:', status === 'done' && deco.includes('line-through') ? 'OK' : `FAIL (${status} ${deco})`, '| undo offered:', (await line.getByTestId('garbage-undo').count()) === 1 ? 'OK' : 'FAIL')
+  await line.getByRole('button', { name: /^edit bahamas$/i }).click()
+  await page.getByTestId('garbage-edit').getByLabel('Flight origination').fill('Nassau, Bahamas')
+  await page.getByTestId('garbage-edit').getByRole('button', { name: /^save$/i }).click()
+  await page.waitForTimeout(1200)
+  const renamed = await page.locator('[data-testid^=garbage-line-]').filter({ hasText: 'Nassau, Bahamas' }).count()
+  await page.getByTestId('garbage-settings').click()
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: `${OUT}/25c-garbage-settings.png` })
+  log('GARBAGE PAGE EDIT:', renamed === 1 ? 'OK' : 'FAIL', '| settings:', (await page.getByTestId('garbage-settings-dialog').count()) === 1 ? 'OK' : 'FAIL')
+} catch (e) {
+  log('GARBAGE page flow failed:', e.message)
+}
+// API Keys page.
+try {
+  await shot('26a-settings-api-keys', '/settings', { wait: 1500, fullPage: true })
+  log('API KEYS IN SETTINGS:', (await page.getByText('API Keys', { exact: true }).count()) > 0 ? 'OK' : 'FAIL')
+  await page.goto(`${BASE}/settings/api-keys`)
+  await page.waitForTimeout(1500)
+  await page.getByRole('button', { name: /^add new$/i }).click()
+  const form = page.getByTestId('api-key-form')
+  await form.getByLabel('Domain').fill('https://metar.example.com')
+  await form.getByLabel('API key').fill('another_key_987654321')
+  await form.getByLabel('Note (optional)').fill('Weather')
+  await page.screenshot({ path: `${OUT}/26b-api-key-form.png` })
+  await form.getByRole('button', { name: /^save$/i }).click()
+  await page.waitForTimeout(1200)
+  await shot('26c-api-keys', null, { wait: 300 })
+  const row = page.locator('[data-testid^=api-key-]').filter({ hasText: 'metar.example.com' })
+  const text = await row.innerText().catch(() => '')
+  log('API KEYS PAGE ADD:', /•+4321/.test(text) && /Weather/.test(text) ? 'OK' : `FAIL (${text})`)
+  await row.getByRole('button', { name: /^delete/i }).click()
+  await page.getByTestId('api-key-confirm-delete').click()
+  await page.waitForTimeout(1200)
+  log('API KEYS PAGE DELETE:', (await page.getByText('metar.example.com').count()) === 0 ? 'OK' : 'FAIL')
+} catch (e) {
+  log('API KEYS page flow failed:', e.message)
+}
+// Shift History page.
+try {
+  let hist
+  for (let i = 0; i < 20; i++) {
+    hist = await api('/crewtak/shift-history?q=watch', {}, token)
+    if (hist?.total > 0) break
+    await page.waitForTimeout(5000)
+  }
+  log('SHIFT HISTORY RECORDED:', hist?.res?.[0]?.tour === historyTour && hist?.res?.[0]?.shift === 'C' && hist?.hits === 2 ? 'OK' : `FAIL (${JSON.stringify(hist).slice(0, 300)})`)
+  await shot('27a-history', '/history', { wait: 2000 })
+  await page.getByLabel('Search shift history').fill('crew test 3a day 1')
+  await page.waitForTimeout(1500)
+  const found = await page.getByTestId('history-found').innerText()
+  const matches = await page.getByTestId('history-matches').first().innerText().catch(() => '')
+  await page.screenshot({ path: `${OUT}/27b-history-search.png` })
+  log('SHIFT HISTORY SEARCH:', found, '|', matches, /1 shift · 1 match$/.test(found) && /3a – 7a/.test(matches) ? 'OK' : 'FAIL')
+  await page.getByTestId(`history-shift-${historyTour}`).getByRole('button').first().click()
+  await page.waitForTimeout(500)
+  const details = (await page.getByTestId('history-details').innerText()).replace(/\s+/g, ' ')
+  await shot('27c-history-open', null, { wait: 300, fullPage: true })
+  log('SHIFT HISTORY DETAILS:', /Captain's Crew Test/.test(details) && /Chili/.test(details) && /5181 Crash Truck/.test(details) ? 'OK' : `FAIL (${details})`)
+  await page.getByLabel('Search shift history').fill('nobody here')
+  await page.waitForTimeout(1500)
+  log('SHIFT HISTORY NO MATCH:', (await page.getByText('No shifts match').count()) === 1 ? 'OK' : 'FAIL')
+} catch (e) {
+  log('SHIFT HISTORY page flow failed:', e.message)
+}
 // IAFF Union: the smoke account (APSadmin) isn't a union member, so no nav
 // item and the page says it's members only.
 {
@@ -1250,7 +1401,7 @@ try {
   await page.screenshot({ path: `${OUT}/24-crew-union.png`, fullPage: true })
   log('CREW USERS UNION BOX:', boxes > 0 ? 'OK' : `FAIL (${boxes} on ${page.url()})`)
 }
-for (const name of ['Schedule', 'Live Map', 'Fire Extinguishers', 'Pass-On Log', 'Resources', 'Shopping List']) {
+for (const name of ['Schedule', 'Live Map', 'Fire Extinguishers', 'Pass-On Log', 'Resources', 'Shopping List', 'Regulated Garbage', 'Shift History']) {
   const inNav = await page.getByRole('link', { name: new RegExp(`^${name}$`) }).count()
   log(`${name} in side nav:`, inNav > 0 ? 'OK' : 'FAIL')
 }
@@ -1385,6 +1536,9 @@ await shot('13-display-tv', '/display', { wait: 6000 })
     const deco = await page.getByTestId(`display-aws-${awsIds.done}`).locator('p').first().evaluate(el => getComputedStyle(el).textDecorationLine).catch(() => '')
     log('DISPLAY AWS done struck through:', deco, deco.includes('line-through') ? 'OK' : 'FAIL')
   }
+  const garbage = (await page.getByTestId('display-garbage').innerText().catch(() => '')).replace(/\s+/g, ' ')
+  const gStatus = await page.getByTestId(`display-garbage-${garbageIds.now}`).getAttribute('data-status').catch(() => null)
+  log('DISPLAY GARBAGE:', garbage, gStatus === 'active' && !/GDL/.test(garbage) ? 'OK' : `FAIL (${gStatus})`)
   log('DISPLAY NO PENCIL:', (await page.locator('[data-testid=EditRoundedIcon]').count()) === 0 ? 'OK' : 'FAIL')
   log('DISPLAY WEATHER NOT TRUNCATED:', cut.length === 0 ? 'OK' : `FAIL (${cut.join(' | ')})`)
 }
@@ -1448,6 +1602,12 @@ await shot('17b-mobile-aws', '/aws', { wait: 2500 })
 await shot('17c-mobile-contacts', '/resources/contacts', { wait: 2500 })
 await shot('17d-mobile-policies', '/resources/policies', { wait: 2500 })
 await shot('17e-mobile-shopping', '/shopping', { wait: 2500 })
+await shot('17f-mobile-garbage', '/garbage', { wait: 2500, fullPage: true })
+await page.goto(`${BASE}/garbage`)
+await page.waitForTimeout(1500)
+await page.getByRole('button', { name: /^add regulated garbage$/i }).click()
+await shot('17g-mobile-garbage-form', null, { wait: 500 })
+await shot('17h-mobile-history', '/history', { wait: 2500 })
 
 // Words that should not appear anywhere now.
 const forbidden = ['Sub Account', 'Sub account', 'Primary Account', 'Managed Accounts', 'Recent Activities', 'Send nudge', 'Circle', 'circle', 'NFC', 'Privacy Policy', 'Terms of', 'Priority', 'Labels', 'Points', 'Notifications', 'Require approval', 'Things', 'Adaptive', 'Yearly', 'Donetick', 'Attachment', 'Privacy settings', 'Scheduling']

@@ -102,12 +102,20 @@ func TestLoadAWSClearsAtShiftChange(t *testing.T) {
 	if want := "tsa,delta"; join(doors) != want {
 		t.Fatalf("after change: got %s want %s", join(doors), want)
 	}
+	// Listing only hides them; PurgeAWS (after Shift History) deletes them.
 	var n int64
+	db.Model(&AWSEvent{}).Where("circle_id = ?", 1).Count(&n)
+	if n != 4 {
+		t.Fatalf("rows before purge: %d", n)
+	}
+	if err := PurgeAWS(db, 1, chicago(t, 2026, 11, 9, 7, 5)); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
 	db.Model(&AWSEvent{}).Where("circle_id = ?", 1).Count(&n)
 	if n != 2 {
 		t.Fatalf("rows left for crew 1: %d", n)
 	}
-	// The other crew's old event is only cleared when they load.
+	// The other crew's old event is untouched.
 	db.Model(&AWSEvent{}).Where("circle_id = ?", 2).Count(&n)
 	if n != 1 {
 		t.Fatalf("crew 2 rows touched: %d", n)
