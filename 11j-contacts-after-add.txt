@@ -1,0 +1,23 @@
+URL: http://localhost:2021/resources/contacts
+
+Resources
+Contacts
+WIP
+Add contact
+
+Airport Ops
+
+(920) 555-0142
+
+Pam Sanders
+
+(920) 555-0199
+pam@example.com
+
+TSA Checkpoint
+
+(920) 555-0100 ext 12
+Checkpoint desk
+(920) 555-0101
+Supervisor cell
+tsa@example.gov

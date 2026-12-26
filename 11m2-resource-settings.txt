@@ -1,0 +1,20 @@
+URL: http://localhost:2021/resources/settings
+
+Resources
+Module Settings
+Add block
+
+Resources blocks: what shows on the Resources page, in what order, and who can see and change each one.
+
+Contacts
+Phone book · View: Everyone · Manage: Everyone
+Policies
+PDF, Word, Excel or picture · View: Everyone · Manage: Managers + admins
+Union Docs
+PDF, Word, Excel or picture · View: Everyone · Manage: Managers + admins
+Crash Charts
+PDF or picture · View: Everyone · Manage: Managers + admins
+Passwords & PINs
+Passwords & PINs · View: Everyone · Manage: Everyone
+
+Hidden blocks stay here for admins and managers to open. Any block can be deleted once it's empty (no documents, contacts or entries).

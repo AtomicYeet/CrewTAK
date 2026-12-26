@@ -1,0 +1,9 @@
+ok  	donetick.com/core/internal/crewtak/apikeys	(cached)
+ok  	donetick.com/core/internal/crewtak/garbage	(cached)
+ok  	donetick.com/core/internal/crewtak/history	(cached)
+ok  	donetick.com/core/internal/crewtak/resources	(cached)
+ok  	donetick.com/core/internal/crewtak/schedule	(cached)
+ok  	donetick.com/core/internal/crewtak/schedule/forcelist	(cached)
+ok  	donetick.com/core/internal/crewtak/shiftinfo	(cached)
+ok  	donetick.com/core/internal/crewtak/shopping	(cached)
+?   	donetick.com/core/internal/crewtak/weather	[no test files]

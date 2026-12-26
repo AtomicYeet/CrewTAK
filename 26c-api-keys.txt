@@ -1,0 +1,23 @@
+URL: http://localhost:2021/settings/api-keys
+
+API Keys
+
+Keys for outside services CrewTAK connects to. Only admins can see this page.
+
+Add new
+
+api.example.com
+
+••••••••3456
+
+Radar
+
+Saved Dec 26, 2026 by Crew Test
+
+https://metar.example.com
+
+••••••••4321
+
+Weather
+
+Saved Dec 26, 2026 by Crew Test
