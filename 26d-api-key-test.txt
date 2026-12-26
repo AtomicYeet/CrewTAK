@@ -1,0 +1,33 @@
+URL: http://localhost:2021/settings/api-keys
+
+API Keys
+
+Keys for outside services CrewTAK connects to. Only admins can see this page. The Live Map’s traffic cameras and the wall display’s Roads panel use the key for 511wi.gov. Test checks that a saved key is accepted.
+
+Add new
+
+api.example.com
+
+••••••••3456
+
+Radar
+
+Saved Dec 26, 2026 by Crew Test
+
+app.emergencynetworking.com
+
+••••••••0000
+
+Saved Dec 26, 2026 by Crew Test
+
+Emergency Networking didn't accept this key
+
+Test
+
+https://metar.example.com
+
+••••••••4321
+
+Weather
+
+Saved Dec 26, 2026 by Crew Test
