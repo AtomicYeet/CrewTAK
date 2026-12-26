@@ -1,0 +1,82 @@
+name: Temp extinguishers check
+on:
+  push:
+    branches: [ext-check]
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout backend
+        uses: actions/checkout@v4
+
+      - name: Checkout frontend
+        uses: actions/checkout@v4
+        with:
+          repository: AtomicYeet/CrewTAKfrontend
+          ref: ext-check
+          path: frontend-code
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Test CrewTAK backend packages
+        run: |
+          set -o pipefail
+          go test ./internal/crewtak/... 2>&1 | tee build-out.txt
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build frontend
+        working-directory: frontend-code
+        run: |
+          set -o pipefail
+          npm ci 2>&1 | tail -40 | tee ../build-out.txt
+          npx vite build --mode selfhosted 2>&1 | tee -a ../build-out.txt
+
+      - name: Bake frontend into backend
+        run: |
+          rm -rf ./frontend/dist
+          cp -r frontend-code/dist ./frontend/dist
+
+      - name: Frontend rule tests
+        run: node --test frontend-code/tests/extinguishers.test.mjs
+      - name: Start CrewTAK
+        run: |
+          docker build -t ct --build-arg VERSION=check .
+          docker run -d --name crewtak -p 2021:2021 -e TZ=America/Chicago ct
+          for i in $(seq 1 60); do curl -fsS http://localhost:2021/api/v1/health >/dev/null && break; sleep 2; done
+          mkdir -p smoke-out
+      - name: Install Playwright
+        working-directory: .github/crewtak-smoke
+        run: |
+          npm init -y >/dev/null
+          npm install playwright@1
+          npx playwright install --with-deps chromium
+
+      - name: Run smoke test
+        working-directory: .github/crewtak-smoke
+        env:
+          TZ: America/Chicago
+          OUT_DIR: ${{ github.workspace }}/smoke-out
+        run: node smoke.mjs
+
+      - name: Container log
+        if: always()
+        run: docker logs crewtak > smoke-out/container.log 2>&1 || true
+
+      - name: Publish results to ext-smoke-results branch
+        if: always()
+        run: |
+          cd smoke-out
+          git init -q
+          git checkout -q -b ext-smoke-results
+          git add -A
+          git -c user.name=crewtak-ci -c user.email=ci@localhost commit -qm "Smoke results ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" ext-smoke-results
